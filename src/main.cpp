@@ -1,0 +1,49 @@
+//
+// Created by dsporykhin on 13.02.21.
+//
+#include <Arduino.h>
+#include <ArduinoOTA.h>
+#include "WiFiController.h"
+#include "MqttClient.h"
+#include "WebServerController.h"
+
+unsigned long lastWork;
+
+SettingsManager *settingsManager;
+WiFiController *wiFiController;
+MqttClient *mqtt;
+
+void setup(){
+#ifdef CON_DEBUG
+    delay(500);
+
+    Serial.begin(115200);
+    Serial.println("--- Starting ");
+
+    LOGGER.info("Started UART at 115200");
+#endif
+    LOGGER.info("Starting...");
+
+    settingsManager = new SettingsManager();
+    LOGGER.info("Setting manager started");
+
+    wiFiController = new WiFiController(settingsManager);
+    LOGGER.info("WiFi controller started");
+
+    ArduinoOTA.begin();
+    LOGGER.info("OTA started");
+
+    mqtt = new MqttClient(settingsManager->getSettings());
+    LOGGER.info("MQTT client started");
+
+    lastWork = millis();
+    LOGGER.info("all done");
+}
+
+
+void loop(){
+    if (!WebServerController::isHttpUploadInProgress()) {
+        ArduinoOTA.handle();
+    }
+    mqtt->dispatch();
+}
