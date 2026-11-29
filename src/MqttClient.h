@@ -10,6 +10,9 @@
 #include <WiFi.h>
 
 class MqttClient {
+public:
+    using MessageCallback = void (*)(char *topic, byte *payload, unsigned int length);
+
 private:
     int port;
     String server;
@@ -26,10 +29,9 @@ private:
     unsigned long lastTemperaturePublishMs = 0;
     unsigned long lastHumidityPublishMs = 0;
 
-    static void callback(char* topic, byte* payload, unsigned int length);
-
     void reconnect();
     void checkConnection();
+    void handleMessage(const String &topic, const String &payload);
     void publishClimateReports();
     bool shouldPublish(
         bool publishedOnce,
@@ -45,6 +47,9 @@ private:
 
 public:
     MqttClient(GlobalSettings *settings);
+
+    void setMessageCallback(MessageCallback callback);
+    void onMessage(char *topic, byte *payload, unsigned int length);
 
     void dispatch();
     bool isConnected() const;

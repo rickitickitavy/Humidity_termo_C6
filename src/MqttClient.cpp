@@ -24,11 +24,16 @@ MqttClient::MqttClient(GlobalSettings *settings) {
 
     espClient = new WiFiClient();
     client = new PubSubClient(*espClient);
-    client->setCallback(callback);
     client->setServer(server.c_str(), port);
 
     lastReconnectTime = 0;
     lastCheckTime = 0;
+}
+
+void MqttClient::setMessageCallback(MessageCallback callback) {
+    if (client != nullptr && callback != nullptr) {
+        client->setCallback(callback);
+    }
 }
 
 bool MqttClient::isConnected() const {
@@ -191,15 +196,40 @@ void MqttClient::reconnect() {
     }
 }
 
-void MqttClient::callback(char *topic, byte *payload, unsigned int length) {
-    LOGGER.info("Message arrived");
-    LOGGER.info(topic);
-    char *data = (char*) malloc(length + 1);
+void MqttClient::handleMessage(const String &topic, const String &payload) {
+    if (topic != String(settings->topicToListenServerWasBorn)) {
+        return;
+    }
+
+    String status = payload;
+    status.trim();
+    status.toLowerCase();
+    LOGGER.info("MQTT server was born");
+    if (status != "online") {
+        return;
+    }
+
+    // Server rebirth: republish current climate now, ignoring min interval / min change.
+    LOGGER.info("MQTT server was born (online) — republishing climate");
+    temperaturePublishedOnce = false;
+    humidityPublishedOnce = false;
+}
+
+void MqttClient::onMessage(char *topic, byte *payload, unsigned int length) {
+    char *data = (char *)malloc(length + 1);
+    if (data == nullptr) {
+        return;
+    }
     memcpy(data, payload, length);
     data[length] = 0;
-    String text =  String(data);
+    String text = String(data);
     free(data);
+
+    LOGGER.info("Message arrived");
+    LOGGER.info(topic);
     LOGGER.info(text);
+
+    handleMessage(String(topic), text);
 }
 
 void MqttClient::dispatch() {
