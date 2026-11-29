@@ -6,6 +6,7 @@
 #include "WiFiController.h"
 #include "MqttClient.h"
 #include "WebServerController.h"
+#include "Whtm03Sensor.h"
 
 unsigned long lastWork;
 
@@ -30,6 +31,9 @@ void setup(){
     wiFiController = new WiFiController(settingsManager);
     LOGGER.info("WiFi controller started");
 
+    whtm03Sensor.begin();
+    LOGGER.info("WHTM-03 sensor started");
+
     ArduinoOTA.begin();
     LOGGER.info("OTA started");
 
@@ -42,6 +46,7 @@ void setup(){
 
 
 void loop(){
+    whtm03Sensor.update();
     if (!WebServerController::isHttpUploadInProgress()) {
         ArduinoOTA.handle();
     }

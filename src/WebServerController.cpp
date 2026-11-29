@@ -6,6 +6,7 @@
 #include "Defines.h"
 #include "Logger.h"
 #include "WiFiController.h"
+#include "Whtm03Sensor.h"
 #include "generated/EmbeddedWebAssets.h"
 #include <Update.h>
 #include <WiFi.h>
@@ -85,6 +86,7 @@ WebServerController::WebServerController(SettingsManager *settingsManager) {
 
     webServer->on("/settingsApi", HTTP_GET, settingsApiProcessor);
     webServer->on("/settingsApi", HTTP_POST, settingsApiProcessor);
+    webServer->on("/statusApi", HTTP_GET, statusApiProcessor);
 
     webServer->on(
         "/update/code",
@@ -101,6 +103,27 @@ WebServerController::WebServerController(SettingsManager *settingsManager) {
 
 bool WebServerController::isHttpUploadInProgress() {
     return httpUploadInProgress;
+}
+
+void WebServerController::statusApiProcessor(AsyncWebServerRequest *request) {
+    String json = "{";
+    json += "\"available\":";
+    json += whtm03Sensor.available() ? "true" : "false";
+    json += ",\"hasReading\":";
+    json += whtm03Sensor.hasValidReading() ? "true" : "false";
+    json += ",\"temperatureSource\":\"";
+    json += whtm03Sensor.ds18b20Present() ? "ds18b20" : "analog";
+    json += "\"";
+    if (whtm03Sensor.hasValidReading()) {
+        json += ",\"temperatureC\":";
+        json += String(whtm03Sensor.temperatureC(), 2);
+        json += ",\"humidityPct\":";
+        json += String(whtm03Sensor.humidityPct(), 2);
+    } else {
+        json += ",\"temperatureC\":null,\"humidityPct\":null";
+    }
+    json += "}";
+    request->send(200, TEXT_JSON, json);
 }
 
 bool WebServerController::isOtaAllowed() {

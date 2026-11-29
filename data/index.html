@@ -78,7 +78,8 @@
             var mqttTopicTheDeviceState = document.getElementById("mqttTopicTheDeviceState").value;
             var mqttTopicToListenCommands = document.getElementById("mqttTopicToListenCommands").value;
             var mqttTopicToListenServerWasBorn = document.getElementById("mqttTopicToListenServerWasBorn").value;
-            var deviceBright = document.getElementById("deviceBright").value;
+            var minReportIntervalSec = document.getElementById("minReportIntervalSec").value;
+            var minChangeToReport = document.getElementById("minChangeToReport").value;
 
             var saveNetworkSettings = function(){
                 $.ajax({
@@ -106,7 +107,8 @@
                 + "|mqtt>topicTheDeviceState=" + mqttTopicTheDeviceState
                 + "|mqtt>topicToListenCommands=" + mqttTopicToListenCommands
                 + "|mqtt>topicToListenServerWasBorn=" + mqttTopicToListenServerWasBorn
-                + "|device>bright=" + deviceBright
+                + "|device>minReportIntervalSec=" + minReportIntervalSec
+                + "|device>minChangeToReport=" + minChangeToReport
                 ,
                 success: function (response) {
                     if (response != undefined){
@@ -124,6 +126,43 @@
                 dataType: "json"
             });
         }
+
+        function updateLiveClimate() {
+            $.ajax({
+                url: "/statusApi",
+                method: "GET",
+                dataType: "json",
+                success: function (response) {
+                    var temperatureEl = document.getElementById("liveTemperature");
+                    var humidityEl = document.getElementById("liveHumidity");
+                    if (!temperatureEl || !humidityEl) {
+                        return;
+                    }
+                    if (!response || !response.available || !response.hasReading) {
+                        temperatureEl.value = "—";
+                        humidityEl.value = "—";
+                        return;
+                    }
+                    temperatureEl.value = Number(response.temperatureC).toFixed(2) + " °C";
+                    humidityEl.value = Number(response.humidityPct).toFixed(2) + " %%";
+                },
+                error: function () {
+                    var temperatureEl = document.getElementById("liveTemperature");
+                    var humidityEl = document.getElementById("liveHumidity");
+                    if (temperatureEl) {
+                        temperatureEl.value = "—";
+                    }
+                    if (humidityEl) {
+                        humidityEl.value = "—";
+                    }
+                }
+            });
+        }
+
+        $(function () {
+            updateLiveClimate();
+            setInterval(updateLiveClimate, 1000);
+        });
     </script>
 </head>
 <body>
@@ -191,7 +230,7 @@
         </div>
 
         <div class="form-inputField-container">
-            <div class="formParamCaption">The name of topic to report the device state</div>
+            <div class="formParamCaption">STATE topic</div>
             <div class="formParamValue">
                 <input id="mqttTopicTheDeviceState" class="formStringParamValue" value="%mqtt>topicTheDeviceState%">
             </div>
@@ -212,16 +251,40 @@
         </div>
 
         <div class="form-inputField-container">
-            <div class="formParamCaption">Bright (min %device>bright#min%, max %device>bright#max%) </div>
+            <div class="formParamCaption">Min report interval (sec)</div>
             <div class="formParamValue">
-                <input id="deviceBright" class="formStringParamValue" type="number" step="0.01"
-                       min="%device>bright#min%" max="%device>bright#max%" value="%device>bright%">
+                <input id="minReportIntervalSec" class="formStringParamValue" type="number" step="1"
+                       min="%device>minReportIntervalSec#min%" max="%device>minReportIntervalSec#max%"
+                       value="%device>minReportIntervalSec%">
+            </div>
+        </div>
+
+        <div class="form-inputField-container">
+            <div class="formParamCaption">Min change to report (°C / %%RH)</div>
+            <div class="formParamValue">
+                <input id="minChangeToReport" class="formStringParamValue" type="number" step="0.01"
+                       min="%device>minChangeToReport#min%" max="%device>minChangeToReport#max%"
+                       value="%device>minChangeToReport%">
             </div>
         </div>
 
         <div class="form-bottom">
             <button class="toolButton" onclick="saveSystemSettings()">Сохранить</button>
             <button class="toolButton" onclick="window.location='/'">Отмена</button>
+        </div>
+
+        <div class="formHeader2">Live climate</div>
+        <div class="form-inputField-container">
+            <div class="formParamCaption">Temperature</div>
+            <div class="formParamValue">
+                <input id="liveTemperature" class="formStringParamValue" value="—" readonly>
+            </div>
+        </div>
+        <div class="form-inputField-container">
+            <div class="formParamCaption">Humidity</div>
+            <div class="formParamValue">
+                <input id="liveHumidity" class="formStringParamValue" value="—" readonly>
+            </div>
         </div>
 
         <div class="formHeader2">Firmware update</div>

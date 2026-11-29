@@ -5,6 +5,16 @@
 #include "MqttClient.h"
 #include "Logger.h"
 #include "Defines.h"
+#include "Whtm03Sensor.h"
+#include <cmath>
+#include <cstdio>
+
+namespace {
+constexpr uint16_t kZigbeeClusterTemperature = 0x0402;
+constexpr uint16_t kZigbeeClusterHumidity = 0x0405;
+constexpr uint16_t kZigbeeAttrMeasuredValue = 0x0000;
+constexpr uint8_t kClimateEndpoint = 1;
+}
 
 MqttClient::MqttClient(GlobalSettings *settings) {
     this->settings = settings;
@@ -19,6 +29,114 @@ MqttClient::MqttClient(GlobalSettings *settings) {
 
     lastReconnectTime = 0;
     lastCheckTime = 0;
+}
+
+bool MqttClient::isConnected() const {
+    return client != nullptr && client->connected();
+}
+
+String MqttClient::topicWithDeviceName(const char *topicPrefix) const {
+    return String(topicPrefix) + "/" + String(settings->mqttDeviceName);
+}
+
+String MqttClient::stateTopic() const {
+    // STATE topic = settings prefix + "/" + device name.
+    return topicWithDeviceName(settings->topicTheDeviceState);
+}
+
+String MqttClient::commandTopic() const {
+    return topicWithDeviceName(settings->topicToListenCommands);
+}
+
+String MqttClient::deviceReadyTopic() const {
+    return topicWithDeviceName(settings->topicTheDeviceIsAlive);
+}
+
+String MqttClient::buildClimatePayload(uint16_t clusterId, uint16_t valueHundredths) const {
+    char payload[80];
+    snprintf(
+        payload,
+        sizeof(payload),
+        "cl=0x%04X,attr=0x%04X,val=0x%04X,ep=%u",
+        (unsigned)clusterId,
+        (unsigned)kZigbeeAttrMeasuredValue,
+        (unsigned)valueHundredths,
+        (unsigned)kClimateEndpoint
+    );
+    return String(payload);
+}
+
+bool MqttClient::shouldPublish(
+    bool publishedOnce,
+    unsigned long lastPublishMs,
+    float lastPublishedValue,
+    float currentValue
+) const {
+    if (!publishedOnce) {
+        return true;
+    }
+    const unsigned long intervalMs = (unsigned long)settings->minReportIntervalSec * 1000UL;
+    if ((millis() - lastPublishMs) < intervalMs) {
+        return false;
+    }
+    return fabsf(currentValue - lastPublishedValue) + 1e-6f >= settings->minChangeToReport;
+}
+
+void MqttClient::publishClimateReports() {
+    if (!WiFi.isConnected() || !client->connected()) {
+        return;
+    }
+    if (!whtm03Sensor.hasValidReading()) {
+        return;
+    }
+
+    const String topic = stateTopic();
+    const float temperatureC = whtm03Sensor.temperatureC();
+    const float humidityPct = whtm03Sensor.humidityPct();
+
+    if (shouldPublish(
+            temperaturePublishedOnce,
+            lastTemperaturePublishMs,
+            lastPublishedTemperatureC,
+            temperatureC
+        )) {
+        const int16_t tempHundredths = (int16_t)lroundf(temperatureC * 100.0f);
+        const String payload = buildClimatePayload(
+            kZigbeeClusterTemperature,
+            (uint16_t)tempHundredths
+        );
+        if (client->publish(topic.c_str(), payload.c_str())) {
+            LOGGER.info("MQTT climate T -> " + topic + " : " + payload);
+            temperaturePublishedOnce = true;
+            lastPublishedTemperatureC = temperatureC;
+            lastTemperaturePublishMs = millis();
+        }
+    }
+
+    if (shouldPublish(
+            humidityPublishedOnce,
+            lastHumidityPublishMs,
+            lastPublishedHumidityPct,
+            humidityPct
+        )) {
+        long humidityHundredthsLong = lroundf(humidityPct * 100.0f);
+        if (humidityHundredthsLong < 0) {
+            humidityHundredthsLong = 0;
+        }
+        if (humidityHundredthsLong > 65535) {
+            humidityHundredthsLong = 65535;
+        }
+        const String payload = buildClimatePayload(
+            kZigbeeClusterHumidity,
+            (uint16_t)humidityHundredthsLong
+        );
+        if (client->publish(topic.c_str(), payload.c_str())) {
+            LOGGER.info("MQTT climate RH -> " + topic + " : " + payload);
+            humidityPublishedOnce = true;
+            lastPublishedHumidityPct = humidityPct;
+            lastHumidityPublishMs = millis();
+        }
+    }
 }
 
 void MqttClient::checkConnection() {
@@ -46,11 +164,12 @@ void MqttClient::reconnect() {
 
             LOGGER.info("   MQTT connected.");
 
-            String topicToListenCommand = String(settings->topicToListenCommands) + "/" + String(settings->mqttDeviceName);
+            const String topicToListenCommand = commandTopic();
+            const String topicDeviceReady = deviceReadyTopic();
 
             // Once connected, publish an announcement...
-            LOGGER.info("       MQTT notifying the server the device is ready to topic '" + String(settings->topicTheDeviceIsAlive) + "'");
-            client->publish(settings->topicTheDeviceIsAlive, settings->mqttDeviceName);
+            LOGGER.info("       MQTT notifying the server the device is ready to topic '" + topicDeviceReady + "'");
+            client->publish(topicDeviceReady.c_str(), settings->mqttDeviceName);
 
             // ... and resubscribe
             LOGGER.info("       Subscribing to '" + topicToListenCommand + "' ...");
@@ -62,6 +181,10 @@ void MqttClient::reconnect() {
             LOGGER.info(client->subscribe(settings->topicToListenServerWasBorn)
                         ? "         subscribed."
                         : "         NOT subscribed.");
+
+            // Allow initial climate publishes after (re)connect.
+            temperaturePublishedOnce = false;
+            humidityPublishedOnce = false;
         } else {
             LOGGER.error("connection failed, state=" + String(client->state()));
         }
@@ -83,5 +206,6 @@ void MqttClient::dispatch() {
     checkConnection();
     if (client->connected()) {
         client->loop();
+        publishClimateReports();
     }
 }
