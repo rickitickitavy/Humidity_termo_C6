@@ -14,6 +14,12 @@ SettingsManager *settingsManager;
 WiFiController *wiFiController;
 MqttClient *mqtt;
 
+void onMqttMessage(char *topic, byte *payload, unsigned int length) {
+    if (mqtt != nullptr) {
+        mqtt->onMessage(topic, payload, length);
+    }
+}
+
 void setup(){
 #ifdef CON_DEBUG
     delay(500);
@@ -38,6 +44,7 @@ void setup(){
     LOGGER.info("OTA started");
 
     mqtt = new MqttClient(settingsManager->getSettings());
+    mqtt->setMessageCallback(onMqttMessage);
     LOGGER.info("MQTT client started");
 
     lastWork = millis();
