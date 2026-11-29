@@ -65,9 +65,22 @@ SettingsNavigator::SettingsNavigator(SettingsManager *settingsManager) {
                                                                            31,
                                                                            (void *) &settings->topicToListenServerWasBorn[0],
                                                                            (void *) &settings->topicToListenServerWasBorn[0]);
-    this->paramDescriptors[activeParamDescriptors++] = new ParamDescriptor("device>bright", FLOAT, 0.01f, 100.f,
-                                                                           (void *) &settings->bright,
-                                                                           (void *) &settings->bright);
+    this->paramDescriptors[activeParamDescriptors++] = new ParamDescriptor(
+        "device>minReportIntervalSec",
+        INTEGER,
+        1,
+        86400,
+        (void *) &settings->minReportIntervalSec,
+        (void *) &settings->minReportIntervalSec
+    );
+    this->paramDescriptors[activeParamDescriptors++] = new ParamDescriptor(
+        "device>minChangeToReport",
+        FLOAT,
+        0.01f,
+        100.f,
+        (void *) &settings->minChangeToReport,
+        (void *) &settings->minChangeToReport
+    );
 //    this->paramDescriptors[activeParamDescriptors++] = new ParamDescriptor("network>ipAddress", IPV4_ADDRESS, 7,
 //                                                                           15,
 //                                                                           (void *) &settings->network.ipAddress[0],

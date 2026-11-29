@@ -47,7 +47,8 @@ SettingsManager::SettingsManager(){
 
         String("device").toCharArray(settings.mqttDeviceName, sizeof(settings.mqttDeviceName));
 
-        settings.bright = 100.0f;
+        settings.minReportIntervalSec = 60;
+        settings.minChangeToReport = 0.1f;
 
         saveSetting(true);
         LOGGER.warning("Settings has never been initialized");
@@ -58,7 +59,8 @@ SettingsManager::SettingsManager(){
 
             LOGGER.warning("Upgrade settings to version " + String(GLOBAL_CURRENT_SETTINGS_VERSION));
 
-            settings.bright = 100.0f;
+            settings.minReportIntervalSec = 60;
+            settings.minChangeToReport = 0.1f;
 
             settings.version = GLOBAL_CURRENT_SETTINGS_VERSION;
             LOGGER.warning(" Upgrade settings finished");
@@ -144,10 +146,18 @@ void SettingsManager::logSettings() {
     LOGGER.info("      reconIntervalMs: " + String(settings.mqttReconnectIntervalMs));
     LOGGER.info("      device name: " + String(settings.mqttDeviceName));
     LOGGER.info("      The name of the topic to report that the device is alive:   " + String(settings.topicTheDeviceIsAlive));
-    LOGGER.info("      The name of topic to report the device state:               " + String(settings.topicTheDeviceState) + "/" + String(settings.mqttDeviceName));
-    LOGGER.info("      The name of topic to say that the device is alive:          " + String(settings.topicToListenCommands) + "/" + String(settings.mqttDeviceName));
-    LOGGER.info("      The name of topic to listen when server has born again:     " + String(settings.topicToListenServerWasBorn));
+    LOGGER.info(
+        "      STATE topic: " + String(settings.topicTheDeviceState) + "/" + String(settings.mqttDeviceName)
+    );
+    LOGGER.info(
+        "      command topic: " + String(settings.topicToListenCommands) + "/" + String(settings.mqttDeviceName)
+    );
+    LOGGER.info(
+        "      deviceReady topic: " + String(settings.topicTheDeviceIsAlive) + "/" + String(settings.mqttDeviceName)
+    );
+    LOGGER.info("      serverWasBorn topic: " + String(settings.topicToListenServerWasBorn));
     LOGGER.info("   device:");
-    LOGGER.info("      bright: " + String(settings.bright));
+    LOGGER.info("      minReportIntervalSec: " + String(settings.minReportIntervalSec));
+    LOGGER.info("      minChangeToReport: " + String(settings.minChangeToReport));
 }
 //--------------------------------------------------------------------

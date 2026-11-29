@@ -1,7 +1,7 @@
 #ifndef EFLAME328_GLOBALSETTINGS_H
 #define EFLAME328_GLOBALSETTINGS_H
 
-#define GLOBAL_CURRENT_SETTINGS_VERSION 1
+#define GLOBAL_CURRENT_SETTINGS_VERSION 2
 #define GLOBAL_SETTINGS_MARKER_0 0x32
 #define GLOBAL_SETTINGS_MARKER_1 0x32
 #define GLOBAL_SETTINGS_MARKER_2 0x33
@@ -81,9 +81,14 @@ struct GlobalSettings {
     char topicToListenServerWasBorn[32];
 
     /**
-     * Brightness (0.01 .. 100)
+     * Minimum seconds between MQTT climate publishes per quantity.
      */
-    float bright;
+    long minReportIntervalSec;
+
+    /**
+     * Minimum absolute change (°C or %RH) from last publish to allow a new report.
+     */
+    float minChangeToReport;
 
 };
 

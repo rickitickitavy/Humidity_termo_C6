@@ -37,6 +37,8 @@ public:
 
     static void settingsApiProcessor(AsyncWebServerRequest *request);
 
+    static void statusApiProcessor(AsyncWebServerRequest *request);
+
     static void loadFileByUrl(AsyncWebServerRequest *request);
 
     static bool isHttpUploadInProgress();
