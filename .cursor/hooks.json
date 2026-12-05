@@ -3,6 +3,10 @@
   "hooks": {
     "beforeShellExecution": [
       {
+        "command": ".cursor/hooks/block-other-projects.py",
+        "failClosed": true
+      },
+      {
         "command": ".cursor/hooks/block-master-develop-git.py",
         "matcher": "git\\s+(commit|push)",
         "failClosed": true
@@ -21,6 +25,9 @@
     "beforeSubmitPrompt": [
       {
         "command": ".cursor/hooks/inject-no-unilateral-behavior.py"
+      },
+      {
+        "command": ".cursor/hooks/inject-no-other-projects.py"
       }
     ]
   }

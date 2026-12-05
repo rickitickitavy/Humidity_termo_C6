@@ -13,10 +13,8 @@
 Logger LOGGER;
 
 Logger::Logger() {
-#ifdef CON_DEBUG
-    Serial.begin(115200);
-    Serial.println("---");
-#endif
+    // Do not touch Serial here: this object is constructed during C++ static init,
+    // before Arduino USB/HWCDC Serial is ready (ESP32-C6 Load access fault otherwise).
 }
 //------------------------------------------------------------------------------
 

@@ -28,11 +28,14 @@ private:
     float lastPublishedHumidityPct = 0.0f;
     unsigned long lastTemperaturePublishMs = 0;
     unsigned long lastHumidityPublishMs = 0;
+    bool homeAssistantDiscoveryPublished = false;
+    bool wasConnected = false;
 
     void reconnect();
     void checkConnection();
     void handleMessage(const String &topic, const String &payload);
     void publishClimateReports();
+    void publishHomeAssistantDiscovery();
     bool shouldPublish(
         bool publishedOnce,
         unsigned long lastPublishMs,

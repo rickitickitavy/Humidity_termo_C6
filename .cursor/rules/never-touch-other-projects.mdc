@@ -1,0 +1,24 @@
+---
+description: Never edit or operate on a project outside the active workspace
+alwaysApply: true
+---
+
+# Never touch another project (UNVIOLATABLE)
+
+HARD RULE: NEVER touch another project from the active chat/workspace.
+
+Keep in sync with `~/.cursor/rules/never-touch-other-projects.mdc`.
+
+## Forbidden without an explicit human open of that project as the workspace
+
+- Editing files under a different repo/project tree
+- `cd` / shell / git / build / flash / PlatformIO in a sibling project
+- “Quick fix” in zigbee2mqtt / SmartHomeRouter / any other checkout while this chat’s workspace is a different project
+- Committing or pushing in another project “while we’re here”
+
+## Required
+
+- Stay inside the **active workspace root** only
+- If the needed change belongs elsewhere: stop, say which project, and wait for the human to open that project (or explicitly direct work there in a chat whose workspace is that project)
+
+A Cursor `beforeShellExecution` hook (`.cursor/hooks/block-other-projects.py`, mirrored under `~/.cursor/hooks/`) also denies foreign-project shell paths. Do not bypass it.
