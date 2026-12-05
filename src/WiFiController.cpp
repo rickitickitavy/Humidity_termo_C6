@@ -10,6 +10,7 @@
 #include "WiFiController.h"
 #include "Defines.h"
 #include "Logger.h"
+#include "StatusLed.h"
 
 char WiFiController::staMacColon[18] = "";
 bool WiFiController::staMacCaptured = false;
@@ -137,10 +138,12 @@ void WiFiController::startRecoveryAp(const String &deviceName) {
     const bool apOk = WiFi.softAP(apSsid.c_str(), "00000000", 6, 0, 4);
     if (apOk) {
         WiFi.setTxPower(WIFI_POWER_8_5dBm);
+        statusLed.setSoftApActive(true);
         LOGGER.info("AP SSID " + apSsid + " IP " + WiFi.softAPIP().toString());
         LOGGER.info("STA MAC (in SSID / whitelist) " + String(staMacColon));
         LOGGER.info("SoftAP MAC (on-air BSSID, NOT STA) " + WiFi.softAPmacAddress());
     } else {
+        statusLed.setSoftApActive(false);
         LOGGER.error("softAP FAILED");
     }
 }
@@ -265,6 +268,7 @@ void WiFiController::init() {
         if (!connected) {
             startRecoveryAp(deviceName);
         } else {
+            statusLed.setSoftApActive(false);
             Serial.println("Connected to router.");
             Serial.println("local IP " + WiFi.localIP().toString());
             Serial.println("hostname " + deviceName);

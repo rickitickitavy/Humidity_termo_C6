@@ -7,17 +7,52 @@
 #include "MqttClient.h"
 #include "WebServerController.h"
 #include "Whtm03Sensor.h"
+#include "RadioMode.h"
+#include "StatusLed.h"
+#include "ZigbeeClimateController.h"
+#include "Logger.h"
 
 unsigned long lastWork;
 
-SettingsManager *settingsManager;
-WiFiController *wiFiController;
-MqttClient *mqtt;
+SettingsManager *settingsManager = nullptr;
+WiFiController *wiFiController = nullptr;
+MqttClient *mqtt = nullptr;
+
+TransportMode activeTransport = TransportMode::WifiMqtt;
+bool wifiPathStarted = false;
+volatile bool pendingSwitchToWifi = false;
 
 void onMqttMessage(char *topic, byte *payload, unsigned int length) {
     if (mqtt != nullptr) {
         mqtt->onMessage(topic, payload, length);
+        statusLed.pulseActivity();
     }
+}
+
+void startWifiMqttPath() {
+    if (wifiPathStarted) {
+        return;
+    }
+    if (settingsManager == nullptr) {
+        settingsManager = new SettingsManager();
+    }
+    wiFiController = new WiFiController(settingsManager);
+    LOGGER.info("WiFi controller started");
+
+    ArduinoOTA.begin();
+    LOGGER.info("OTA started");
+
+    mqtt = new MqttClient(settingsManager->getSettings());
+    mqtt->setMessageCallback(onMqttMessage);
+    LOGGER.info("MQTT client started");
+
+    statusLed.setMqttFailed(true);
+    wifiPathStarted = true;
+    activeTransport = TransportMode::WifiMqtt;
+}
+
+void onZigbeeSwitchToWifi() {
+    pendingSwitchToWifi = true;
 }
 
 void setup(){
@@ -31,21 +66,27 @@ void setup(){
 #endif
     LOGGER.info("Starting...");
 
+    radioMode.beginPins();
+    statusLed.begin();
+
     settingsManager = new SettingsManager();
     LOGGER.info("Setting manager started");
-
-    wiFiController = new WiFiController(settingsManager);
-    LOGGER.info("WiFi controller started");
 
     whtm03Sensor.begin();
     LOGGER.info("WHTM-03 sensor started");
 
-    ArduinoOTA.begin();
-    LOGGER.info("OTA started");
-
-    mqtt = new MqttClient(settingsManager->getSettings());
-    mqtt->setMessageCallback(onMqttMessage);
-    LOGGER.info("MQTT client started");
+    activeTransport = radioMode.readBootMode();
+    if (activeTransport == TransportMode::WifiMqtt) {
+        LOGGER.info("GPIO2 High — Wi-Fi/MQTT mode");
+        startWifiMqttPath();
+    } else {
+        LOGGER.info("GPIO2 Low — Zigbee router mode");
+        statusLed.setMqttFailed(false);
+        if (!zigbeeClimateController.begin(onZigbeeSwitchToWifi)) {
+            LOGGER.error("Zigbee start failed — falling back to Wi-Fi/MQTT for this boot");
+            startWifiMqttPath();
+        }
+    }
 
     lastWork = millis();
     LOGGER.info("all done");
@@ -53,9 +94,31 @@ void setup(){
 
 
 void loop(){
+    statusLed.update();
+
+    if (pendingSwitchToWifi) {
+        pendingSwitchToWifi = false;
+        LOGGER.info("Switching from Zigbee to Wi-Fi/MQTT for this boot");
+        zigbeeClimateController.stop();
+        delay(200);
+        startWifiMqttPath();
+    }
+
+    if (activeTransport == TransportMode::Zigbee && !wifiPathStarted) {
+        zigbeeClimateController.update();
+        // Hold WHTM-03 collect until Zigbee join finishes.
+        if (!zigbeeClimateController.isPairingActive()) {
+            whtm03Sensor.update();
+        }
+        return;
+    }
+
     whtm03Sensor.update();
+
     if (!WebServerController::isHttpUploadInProgress()) {
         ArduinoOTA.handle();
     }
-    mqtt->dispatch();
+    if (mqtt != nullptr) {
+        mqtt->dispatch();
+    }
 }

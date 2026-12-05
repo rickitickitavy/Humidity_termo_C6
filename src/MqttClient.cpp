@@ -5,9 +5,12 @@
 #include "MqttClient.h"
 #include "Logger.h"
 #include "Defines.h"
+#include "DeviceIdentity.h"
+#include "StatusLed.h"
 #include "Whtm03Sensor.h"
 #include <cmath>
 #include <cstdio>
+#include <WiFi.h>
 
 namespace {
 constexpr uint16_t kZigbeeClusterTemperature = 0x0402;
@@ -115,6 +118,7 @@ void MqttClient::publishClimateReports() {
             temperaturePublishedOnce = true;
             lastPublishedTemperatureC = temperatureC;
             lastTemperaturePublishMs = millis();
+            statusLed.pulseActivity();
         }
     }
 
@@ -140,7 +144,53 @@ void MqttClient::publishClimateReports() {
             humidityPublishedOnce = true;
             lastPublishedHumidityPct = humidityPct;
             lastHumidityPublishMs = millis();
+            statusLed.pulseActivity();
         }
+    }
+}
+
+void MqttClient::publishHomeAssistantDiscovery() {
+    if (homeAssistantDiscoveryPublished || client == nullptr || !client->connected()) {
+        return;
+    }
+
+    const String deviceName = String(settings->mqttDeviceName);
+    const String state = stateTopic();
+    const String uniquePrefix = deviceName;
+    const String deviceJson =
+        String("{\"identifiers\":[\"") + deviceName + "\"],"
+        + "\"name\":\"" + deviceName + "\","
+        + "\"manufacturer\":\"" + DeviceIdentity::kManufacturer + "\","
+        + "\"model\":\"" + DeviceIdentity::kModel + "\","
+        + "\"suggested_area\":\"climate\"}";
+
+    const String tempTopic = String("homeassistant/sensor/") + uniquePrefix + "_temperature/config";
+    const String humTopic = String("homeassistant/sensor/") + uniquePrefix + "_humidity/config";
+
+    const String tempPayload =
+        String("{\"name\":\"Temperature\",\"uniq_id\":\"") + uniquePrefix + "_temperature\","
+        + "\"stat_t\":\"" + state + "\","
+        + "\"dev_cla\":\"" + DeviceIdentity::kHaDeviceClassTemperature + "\","
+        + "\"unit_of_meas\":\"°C\","
+        + "\"val_tpl\":\"{{ value }}\","
+        + "\"dev\":" + deviceJson + "}";
+
+    const String humPayload =
+        String("{\"name\":\"Humidity\",\"uniq_id\":\"") + uniquePrefix + "_humidity\","
+        + "\"stat_t\":\"" + state + "\","
+        + "\"dev_cla\":\"" + DeviceIdentity::kHaDeviceClassHumidity + "\","
+        + "\"unit_of_meas\":\"%\","
+        + "\"val_tpl\":\"{{ value }}\","
+        + "\"dev\":" + deviceJson + "}";
+
+    const bool tempOk = client->publish(tempTopic.c_str(), tempPayload.c_str(), true);
+    const bool humOk = client->publish(humTopic.c_str(), humPayload.c_str(), true);
+    if (tempOk && humOk) {
+        homeAssistantDiscoveryPublished = true;
+        statusLed.pulseActivity();
+        LOGGER.info("MQTT Home Assistant discovery published");
+    } else {
+        LOGGER.error("MQTT Home Assistant discovery publish failed");
     }
 }
 
@@ -190,6 +240,8 @@ void MqttClient::reconnect() {
             // Allow initial climate publishes after (re)connect.
             temperaturePublishedOnce = false;
             humidityPublishedOnce = false;
+            homeAssistantDiscoveryPublished = false;
+            publishHomeAssistantDiscovery();
         } else {
             LOGGER.error("connection failed, state=" + String(client->state()));
         }
@@ -234,8 +286,14 @@ void MqttClient::onMessage(char *topic, byte *payload, unsigned int length) {
 
 void MqttClient::dispatch() {
     checkConnection();
-    if (client->connected()) {
+    const bool connected = client != nullptr && client->connected();
+    statusLed.setMqttFailed(WiFi.isConnected() && !connected);
+    if (connected) {
+        if (!wasConnected) {
+            publishHomeAssistantDiscovery();
+        }
         client->loop();
         publishClimateReports();
     }
+    wasConnected = connected;
 }
