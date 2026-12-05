@@ -101,6 +101,16 @@ WebServerController::WebServerController(SettingsManager *settingsManager) {
     webServer->begin();
 }
 
+void WebServerController::rebind() {
+    if (webServer == nullptr) {
+        return;
+    }
+    LOGGER.info("Rebinding AsyncWebServer after Wi-Fi reconnect");
+    webServer->end();
+    delay(50);
+    webServer->begin();
+}
+
 bool WebServerController::isHttpUploadInProgress() {
     return httpUploadInProgress;
 }

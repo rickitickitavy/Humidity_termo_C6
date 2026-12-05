@@ -8,7 +8,7 @@ The climate device already publishes temperature and humidity over Wi‑Fi/MQTT 
 
 - Add Zigbee 3.0 support in **router** role as an HA **temperature sensor** endpoint.
 - Report the **same climate quantities and encoding as MQTT** (temperature cluster `0x0402` and humidity cluster `0x0405`, MeasuredValue hundredths) when running in Zigbee mode.
-- Select radio mode from **GPIO2** with internal pulldown: Low → Zigbee, High → Wi‑Fi/MQTT (existing behavior preserved).
+- Select radio mode from **GPIO2** with internal pulldown: High → Zigbee, Low → Wi‑Fi/MQTT.
 - Use **GPIO1** with internal pulldown for pairing: High held for 5 seconds opens pairing; if the device is not paired at Zigbee boot, start in pairing mode.
 - Publish discovery identity (manufacturer, model, device type) for **Zigbee interview** and **MQTT Home Assistant discovery**.
 - Add a manufacturer-specific **ZCL command** that turns Zigbee off and starts Wi‑Fi/MQTT for the rest of this boot only; next reboot follows GPIO2 again.

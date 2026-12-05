@@ -5,7 +5,7 @@
 See `proposal.md` for motivation. Today `main` always starts `WiFiController` + `MqttClient` + WHTM-03 sensing; climate MQTT already uses Zigbee-shaped attribute reports (`0x0402` / `0x0405`, `ep=1`). There is no Zigbee stack. Flash uses `partitions/no_fs_4MB.csv` (dual OTA, no filesystem); web UI is embedded via `scripts/embed_web_assets.py`. ESP32-C6 shares the 2.4 GHz radio between Wi‑Fi and Zigbee, so only one radio mode runs per boot (and after a mid-run switch).
 
 Confirmed product rules from the request:
-- GPIO2 pulldown: Low = Zigbee, High = Wi‑Fi/MQTT
+- GPIO2 pulldown: High = Zigbee, Low = Wi‑Fi/MQTT
 - GPIO1 pulldown: High ≥ 5 s = pairing while in Zigbee
 - Unpaired Zigbee boot → pairing
 - ZCL switch to Wi‑Fi lasts until reboot only
@@ -91,8 +91,8 @@ Confirmed product rules from the request:
 
 1. Approve and land ZCZR build flags + partition change.
 2. Flash with erase if partition layout changes.
-3. Wi‑Fi path: unchanged operator flow when GPIO2 High; verify SoftAP 3 Hz blue and MQTT-fail RGB red.
-4. Zigbee path: GPIO2 Low, power up, pair coordinator; verify identity + T/RH, pairing 1 Hz blue, TX/RX afterlight; test GPIO1 5 s pairing; test ZCL switch-to-Wi‑Fi then reboot back to Zigbee.
+3. Wi‑Fi path: unchanged operator flow when GPIO2 Low; verify SoftAP 3 Hz blue and MQTT-fail RGB red.
+4. Zigbee path: GPIO2 High, power up, pair coordinator; verify identity + T/RH, pairing 1 Hz blue, TX/RX afterlight; test GPIO1 5 s pairing; test ZCL switch-to-Wi‑Fi then reboot back to Zigbee.
 
 ## Open Questions
 

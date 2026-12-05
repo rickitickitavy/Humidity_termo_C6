@@ -8,7 +8,7 @@ constexpr int kWhtm03TemperatureAdcPin = 6;
 // DS18B20 OneWire data — operator: GPIO4 (preferred over analog temperature when present)
 constexpr int kDs18b20Pin = 4;
 
-// Radio mode / pairing (internal pulldown): GPIO2 High=WiFi, Low=Zigbee; GPIO1 High 5s=pairing
+// Radio mode / pairing (internal pulldown): GPIO2 High=Zigbee, Low=WiFi; GPIO1 High 5s=pairing
 constexpr int kRadioModePin = 2;
 constexpr int kZigbeePairingPin = 1;
 

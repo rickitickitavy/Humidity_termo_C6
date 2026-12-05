@@ -8,9 +8,9 @@
 ## 2. Pins and radio mode selection
 
 - [x] 2.1 Add GPIO1 (pairing) and GPIO2 (mode) to `include/pins.h` as `INPUT_PULLDOWN` pins and verify constants compile into the firmware
-- [x] 2.2 Implement boot-time mode selection from GPIO2 (High = Wi‑Fi/MQTT, Low = Zigbee, mutually exclusive) and verify serial log shows the selected mode for both pin states
+- [x] 2.2 Implement boot-time mode selection from GPIO2 (High = Zigbee, Low = Wi‑Fi/MQTT, mutually exclusive) and verify serial log shows the selected mode for both pin states
 - [x] 2.3 Implement GPIO1 High held ≥ 5 s → Zigbee pairing request while in Zigbee mode, and verify short High pulses do not open pairing
-- [x] 2.4 Implement temporary ZCL-driven handoff to the existing Wi‑Fi/MQTT path for the current boot only (no NVS sticky flag) and verify a reboot with GPIO2 Low returns to Zigbee
+- [x] 2.4 Implement temporary ZCL-driven handoff to the existing Wi‑Fi/MQTT path for the current boot only (no NVS sticky flag) and verify a reboot with GPIO2 High returns to Zigbee
 
 ## 3. Zigbee climate router
 
@@ -23,7 +23,7 @@
 
 - [x] 4.1 Centralize manufacturer / model / temperature-sensor device-type identity (defaults `HumidityTermo` / `Humidity_termo_C6` unless overridden) and set them on the Zigbee endpoint; verify interview shows those fields and temperature-sensor device type
 - [x] 4.2 Publish Home Assistant MQTT discovery payloads on MQTT connect in Wi‑Fi mode (and after ZCL Wi‑Fi switch) using the same manufacturer/model/device-type identity; verify HA discovery entities appear with matching identity
-- [x] 4.3 Confirm existing MQTT climate attribute-report path (`cl`/`attr`/`val`/`ep`, gates, server-born republish) still works unchanged when GPIO2 is High
+- [x] 4.3 Confirm existing MQTT climate attribute-report path (`cl`/`attr`/`val`/`ep`, gates, server-born republish) still works unchanged when GPIO2 is Low
 
 ## 5. Status LEDs
 
@@ -34,7 +34,7 @@
 
 ## 6. Integration
 
-- [ ] 6.1 End-to-end: GPIO2 High → Wi‑Fi MQTT climate + HA discovery + SoftAP/MQTT LED behaviors; GPIO2 Low → Zigbee join, identity, T/RH, pairing 1 Hz, activity flash; GPIO1 5 s pairing; ZCL `0xFC00`/`0x01` → Wi‑Fi for this boot; reboot with GPIO2 Low → Zigbee again — verify each step on hardware or documented simulator evidence
+- [ ] 6.1 End-to-end: GPIO2 Low → Wi‑Fi MQTT climate + HA discovery + SoftAP/MQTT LED behaviors; GPIO2 High → Zigbee join, identity, T/RH, pairing 1 Hz, activity flash; GPIO1 5 s pairing; ZCL `0xFC00`/`0x01` → Wi‑Fi for this boot; reboot with GPIO2 High → Zigbee again — verify each step on hardware or documented simulator evidence
 
 ## Workflow follow-up
 

@@ -33,6 +33,9 @@ public:
     static SettingsManager* settingsManager;
     WebServerController(SettingsManager* settingsManager);
 
+    /** Rebind listen socket after STA drop/reconnect (AsyncWebServer stays dead otherwise). */
+    void rebind();
+
     static String systemSettingsProcessor(const String& paramName);
 
     static void settingsApiProcessor(AsyncWebServerRequest *request);

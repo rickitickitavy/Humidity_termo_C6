@@ -17,6 +17,7 @@ bool WiFiController::staMacCaptured = false;
 
 WiFiController::WiFiController(SettingsManager *settingsManager) {
     this->settingsManager = settingsManager;
+    this->serverController = nullptr;
     init();
 }
 
@@ -166,7 +167,77 @@ bool WiFiController::waitForStaConnection(unsigned long timeoutMs) {
         }
         delay(100);
     }
+    return staLinkUp();
+}
+
+bool WiFiController::staLinkUp() const {
     return WiFi.isConnected() && (WiFi.localIP() != IPAddress(0, 0, 0, 0));
+}
+
+void WiFiController::onStaLinkRestored(bool rebindHttp) {
+    applyStaRadio();
+    statusLed.setSoftApActive(false);
+    LOGGER.info(
+        "STA restored. IP " + WiFi.localIP().toString() + ", RSSI " + String(WiFi.RSSI()) + " dBm"
+    );
+    if (rebindHttp && serverController != nullptr) {
+        // AsyncWebServer listen socket does not follow STA netif reconnect by itself.
+        serverController->rebind();
+    }
+    pendingHttpRebind = false;
+    staWasConnected = true;
+}
+
+void WiFiController::attemptStaReconnect() {
+    GlobalSettings *settings = settingsManager->getSettings();
+    if (settings == nullptr) {
+        return;
+    }
+    const String targetSsid = String(settings->network.ssid);
+    LOGGER.info("STA reconnect attempt for '" + targetSsid + "'");
+    // Keep credentials; do not erase AP/STA config while reconnecting.
+    WiFi.disconnect(false, false, 1000);
+    delay(200);
+    if (WiFi.getMode() != WIFI_STA) {
+        WiFi.mode(WIFI_STA);
+        delay(100);
+    }
+    WiFi.setHostname(String(settings->mqttDeviceName).c_str());
+    WiFi.begin(targetSsid.c_str(), settings->network.password);
+    applyStaRadio();
+}
+
+void WiFiController::update() {
+    if (WebServerController::isHttpUploadInProgress()) {
+        return;
+    }
+
+    // Reconnect/rebind only for Wi-Fi STA (router client). SoftAP recovery is untouched.
+    if (WiFi.getMode() != WIFI_STA) {
+        return;
+    }
+
+    if (staLinkUp()) {
+        if (!staWasConnected || pendingHttpRebind) {
+            const bool needsHttpRebind = pendingHttpRebind;
+            onStaLinkRestored(needsHttpRebind);
+        }
+        return;
+    }
+
+    if (staWasConnected) {
+        LOGGER.warning("STA link lost (" + getTextErrorStatus() + ")");
+        staWasConnected = false;
+        pendingHttpRebind = true;
+    }
+
+    const unsigned long nowMs = millis();
+    if ((lastStaReconnectAttemptMs != 0)
+        && ((nowMs - lastStaReconnectAttemptMs) < kStaReconnectIntervalMs)) {
+        return;
+    }
+    lastStaReconnectAttemptMs = nowMs;
+    attemptStaReconnect();
 }
 
 void WiFiController::init() {
@@ -267,6 +338,8 @@ void WiFiController::init() {
 
         if (!connected) {
             startRecoveryAp(deviceName);
+            staWasConnected = false;
+            pendingHttpRebind = false;
         } else {
             statusLed.setSoftApActive(false);
             Serial.println("Connected to router.");
@@ -277,12 +350,18 @@ void WiFiController::init() {
                     + " dBm"
             );
             LOGGER.info("STA MAC " + String(staMacColon));
+            staWasConnected = true;
+            pendingHttpRebind = false;
         }
 
         LOGGER.info("IP " + (WiFi.getMode() == WIFI_AP ? WiFi.softAPIP() : WiFi.localIP()).toString());
         LOGGER.info("WiFi current state: " + String(WiFi.getMode()));
     } else if (!staMacCaptured) {
         captureStaMac();
+        if (staLinkUp()) {
+            staWasConnected = true;
+            pendingHttpRebind = false;
+        }
     }
 
     serverController = new WebServerController(settingsManager);

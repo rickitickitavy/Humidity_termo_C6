@@ -77,10 +77,10 @@ void setup(){
 
     activeTransport = radioMode.readBootMode();
     if (activeTransport == TransportMode::WifiMqtt) {
-        LOGGER.info("GPIO2 High — Wi-Fi/MQTT mode");
+        LOGGER.info("GPIO2 Low — Wi-Fi/MQTT mode");
         startWifiMqttPath();
     } else {
-        LOGGER.info("GPIO2 Low — Zigbee router mode");
+        LOGGER.info("GPIO2 High — Zigbee router mode");
         statusLed.setMqttFailed(false);
         if (!zigbeeClimateController.begin(onZigbeeSwitchToWifi)) {
             LOGGER.error("Zigbee start failed — falling back to Wi-Fi/MQTT for this boot");
@@ -114,6 +114,11 @@ void loop(){
     }
 
     whtm03Sensor.update();
+
+    // STA reconnect/HTTP rebind only in Wi-Fi/MQTT mode — never while Zigbee owns the radio.
+    if (activeTransport == TransportMode::WifiMqtt && wiFiController != nullptr) {
+        wiFiController->update();
+    }
 
     if (!WebServerController::isHttpUploadInProgress()) {
         ArduinoOTA.handle();

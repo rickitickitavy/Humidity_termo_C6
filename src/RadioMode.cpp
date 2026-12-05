@@ -12,8 +12,8 @@ void RadioMode::beginPins() {
 }
 
 TransportMode RadioMode::readBootMode() const {
-    // High = Wi-Fi/MQTT, Low (pulldown default) = Zigbee
-    return digitalRead(kRadioModePin) == HIGH ? TransportMode::WifiMqtt : TransportMode::Zigbee;
+    // High = Zigbee, Low (pulldown default) = Wi-Fi/MQTT
+    return digitalRead(kRadioModePin) == HIGH ? TransportMode::Zigbee : TransportMode::WifiMqtt;
 }
 
 bool RadioMode::pairingHoldActive(unsigned long nowMs) {
