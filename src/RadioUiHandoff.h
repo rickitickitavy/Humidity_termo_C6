@@ -11,3 +11,4 @@ enum class RadioUiRequestStatus {
 RadioUiRequestStatus radioUiRequestSwitchToZigbee();
 RadioUiRequestStatus radioUiRequestPairZigbee();
 TransportMode radioUiActiveTransport();
+bool radioUiMqttConnected();

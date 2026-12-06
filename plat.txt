@@ -1,16 +1,2 @@
-## goal
-add support Zigbee 3 and leave support mqtt
-
-## zigbee support
-1) zigbee 3.0
-2) in router mode
-3) wifi/zegbee mode depends on  Pin02. High - zigbee, Low - wifi. pulldownd pin
-4) if was not paired then start in pairing mode
-5) pin01 High for 5 sec - pairing
-6) add support for discovery published data
-7) device type - temperature sensor
-8) add ZCL command do switch to wifi mode. after this command device must switch off zig bee and switch to WiFi with Mqtt like pin2 is in wifi mode
-
-## wifi mode
-do not remove curren work mode
-
+Look at project "pressure controller".
+I want you make the user UI similar to that project. Divide settings to Wifi, Mqtt, hardware (min report interval, min change), live climate, update, zigbee controls (pair ans switch buttons)

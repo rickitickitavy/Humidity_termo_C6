@@ -130,6 +130,8 @@ void WebServerController::statusApiProcessor(AsyncWebServerRequest *request) {
     json += whtm03Sensor.available() ? "true" : "false";
     json += ",\"hasReading\":";
     json += whtm03Sensor.hasValidReading() ? "true" : "false";
+    json += ",\"mqttConnected\":";
+    json += radioUiMqttConnected() ? "true" : "false";
     json += ",\"temperatureSource\":\"";
     json += whtm03Sensor.ds18b20Present() ? "ds18b20" : "analog";
     json += "\"";

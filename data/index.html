@@ -2,10 +2,58 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Lamp WiFi settings</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Climate sensor</title>
     <link rel="stylesheet" type="text/css" href="css/all.css"/>
-    <script src="js/jq/jquery-3.4.1.js"></script>
-    <script language="JavaScript">
+    <script>
+        var liveClimatePollTimer = null;
+
+        function showSaveError(message) {
+            clearSaveSuccess();
+            var el = document.getElementById("saveError");
+            var text = (message && String(message).trim()) ? String(message).trim() : "Save failed";
+            if (el) {
+                el.textContent = text;
+                el.hidden = false;
+            }
+            alert(text);
+        }
+
+        function clearSaveError() {
+            var el = document.getElementById("saveError");
+            if (el) {
+                el.textContent = "";
+                el.hidden = true;
+            }
+        }
+
+        function showSaveSuccess(message) {
+            clearSaveError();
+            var el = document.getElementById("saveSuccess");
+            var text = (message && String(message).trim())
+                ? String(message).trim()
+                : "Settings saved successfully";
+            if (el) {
+                el.textContent = text;
+                el.hidden = false;
+            }
+        }
+
+        function clearSaveSuccess() {
+            var el = document.getElementById("saveSuccess");
+            if (el) {
+                el.textContent = "";
+                el.hidden = true;
+            }
+        }
+
+        function isSaveOk(response, text) {
+            if (!(response.ok || response.status === 200)) {
+                return false;
+            }
+            return String(text || "").trim() === "OK";
+        }
+
         function uploadFirmware(url, fileInputId, progressBarId, statusId) {
             var fileInput = document.getElementById(fileInputId);
             var progressBar = document.getElementById(progressBarId);
@@ -68,11 +116,15 @@
         }
 
         function saveSystemSettings() {
+            clearSaveError();
+            clearSaveSuccess();
             var wiFiSsId = document.getElementById("wiFiSSID").value;
             var wiFiPassword = document.getElementById("wiFiPassword").value;
             var mqttServer = document.getElementById("mqttServer").value;
             var mqttPort = document.getElementById("mqttPort").value;
             var mqttDeviceName = document.getElementById("mqttDeviceName").value;
+            var mqttUsername = document.getElementById("mqttUsername").value;
+            var mqttPassword = document.getElementById("mqttPassword").value;
             var mqttReconnectIntervalMs = document.getElementById("mqttReconnectIntervalMs").value;
             var mqttTopicTheDeviceIsAlive = document.getElementById("mqttTopicTheDeviceIsAlive").value;
             var mqttTopicTheDeviceState = document.getElementById("mqttTopicTheDeviceState").value;
@@ -81,49 +133,48 @@
             var minReportIntervalSec = document.getElementById("minReportIntervalSec").value;
             var minChangeToReport = document.getElementById("minChangeToReport").value;
 
-            var saveNetworkSettings = function(){
-                $.ajax({
-                    url: "/settingsApi",
-                    method: "POST",
-                    data: "operation=write&parameter=wifi&network>ssid=" + wiFiSsId + "&network>password=" + wiFiPassword,
-                    success: function (response) {
-                        window.location = "/";
-                    }.bind(this),
-                    error: function (error) {
-                        alert(error.statusText);
-                    }.bind(this),
-                    dataType: "json"
-                });
-            }.bind(this);
+            var mqttBody = "operation=write&parameter="
+                + encodeURIComponent(
+                    "mqtt>server=" + mqttServer
+                    + "|mqtt>port=" + mqttPort
+                    + "|mqtt>deviceName=" + mqttDeviceName
+                    + "|mqtt>username=" + mqttUsername
+                    + "|mqtt>password=" + mqttPassword
+                    + "|mqtt>reconnectIntervalMs=" + mqttReconnectIntervalMs
+                    + "|mqtt>topicTheDeviceIsAlive=" + mqttTopicTheDeviceIsAlive
+                    + "|mqtt>topicTheDeviceState=" + mqttTopicTheDeviceState
+                    + "|mqtt>topicToListenCommands=" + mqttTopicToListenCommands
+                    + "|mqtt>topicToListenServerWasBorn=" + mqttTopicToListenServerWasBorn
+                    + "|device>minReportIntervalSec=" + minReportIntervalSec
+                    + "|device>minChangeToReport=" + minChangeToReport
+                );
 
-            $.ajax({
-                url: "/settingsApi",
+            fetch("/settingsApi", {
                 method: "POST",
-                data: "operation=write&parameter=mqtt>server=" + mqttServer
-                + "|mqtt>port=" + mqttPort
-                + "|mqtt>deviceName=" + mqttDeviceName
-                + "|mqtt>reconnectIntervalMs=" + mqttReconnectIntervalMs
-                + "|mqtt>topicTheDeviceIsAlive=" + mqttTopicTheDeviceIsAlive
-                + "|mqtt>topicTheDeviceState=" + mqttTopicTheDeviceState
-                + "|mqtt>topicToListenCommands=" + mqttTopicToListenCommands
-                + "|mqtt>topicToListenServerWasBorn=" + mqttTopicToListenServerWasBorn
-                + "|device>minReportIntervalSec=" + minReportIntervalSec
-                + "|device>minChangeToReport=" + minChangeToReport
-                ,
-                success: function (response) {
-                    if (response != undefined){
-
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: mqttBody
+            }).then(function (response) {
+                return response.text().then(function (text) {
+                    if (!(response.ok || response.status === 200)) {
+                        throw new Error(text || response.statusText || ("HTTP " + response.status));
                     }
-                    saveNetworkSettings();
-                }.bind(this),
-                error: function (error) {
-                    if (error.status == 200){
-                        saveNetworkSettings();
-                    } else {
-                        alert(error.statusText);
+                    return fetch("/settingsApi", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                        body: "operation=write&parameter=wifi"
+                            + "&network>ssid=" + encodeURIComponent(wiFiSsId)
+                            + "&network>password=" + encodeURIComponent(wiFiPassword)
+                    });
+                });
+            }).then(function (response) {
+                return response.text().then(function (text) {
+                    if (!isSaveOk(response, text)) {
+                        throw new Error(text || response.statusText || ("HTTP " + response.status));
                     }
-                }.bind(this),
-                dataType: "json"
+                    showSaveSuccess("Settings saved successfully");
+                });
+            }).catch(function (error) {
+                showSaveError(error && error.message ? error.message : String(error));
             });
         }
 
@@ -131,29 +182,34 @@
             if (!window.confirm(confirmMessage)) {
                 return;
             }
-            $.ajax({
-                url: "/radioApi",
+            var body = "action=" + encodeURIComponent(action);
+            fetch("/radioApi", {
                 method: "POST",
-                data: { action: action },
-                dataType: "json",
-                success: function (response) {
-                    if (response && response.ok) {
-                        return;
-                    }
-                    var errorCode = (response && response.error) ? response.error : "failed";
-                    if (errorCode === "already_zigbee") {
-                        alert("Already in Zigbee mode");
-                        return;
-                    }
-                    if (errorCode === "busy") {
-                        alert("Radio change already in progress");
-                        return;
-                    }
-                    alert("Radio request failed: " + errorCode);
-                },
-                error: function (xhr) {
-                    alert(xhr.statusText || "Radio request failed");
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: body
+            }).then(function (response) {
+                return response.json().then(function (data) {
+                    return { okHttp: response.ok, data: data };
+                }).catch(function () {
+                    return { okHttp: response.ok, data: null };
+                });
+            }).then(function (result) {
+                var response = result.data;
+                if (response && response.ok) {
+                    return;
                 }
+                var errorCode = (response && response.error) ? response.error : "failed";
+                if (errorCode === "already_zigbee") {
+                    alert("Already in Zigbee mode");
+                    return;
+                }
+                if (errorCode === "busy") {
+                    alert("Radio change already in progress");
+                    return;
+                }
+                alert("Radio request failed: " + errorCode);
+            }).catch(function (error) {
+                alert((error && error.message) ? error.message : "Radio request failed");
             });
         }
 
@@ -172,193 +228,310 @@
         }
 
         function updateLiveClimate() {
-            $.ajax({
-                url: "/statusApi",
-                method: "GET",
-                dataType: "json",
-                success: function (response) {
+            fetch("/statusApi", { method: "GET" })
+                .then(function (response) {
+                    return response.json();
+                })
+                .then(function (response) {
                     var temperatureEl = document.getElementById("liveTemperature");
                     var humidityEl = document.getElementById("liveHumidity");
+                    var versionEl = document.getElementById("liveFirmwareVersion");
+                    var mqttStateEl = document.getElementById("liveMqttState");
+                    if (versionEl && response && response.firmwareVersion) {
+                        versionEl.textContent = response.firmwareVersion;
+                    }
+                    if (mqttStateEl) {
+                        mqttStateEl.textContent = (response && response.mqttConnected)
+                            ? "Connected"
+                            : "Disconnected";
+                    }
                     if (!temperatureEl || !humidityEl) {
                         return;
                     }
                     if (!response || !response.available || !response.hasReading) {
-                        temperatureEl.value = "—";
-                        humidityEl.value = "—";
+                        temperatureEl.textContent = "—";
+                        humidityEl.textContent = "—";
                         return;
                     }
-                    temperatureEl.value = Number(response.temperatureC).toFixed(2) + " °C";
-                    humidityEl.value = Number(response.humidityPct).toFixed(2) + " %%";
-                },
-                error: function () {
+                    temperatureEl.textContent = Number(response.temperatureC).toFixed(2) + " °C";
+                    humidityEl.textContent = Number(response.humidityPct).toFixed(2) + " %";
+                })
+                .catch(function () {
                     var temperatureEl = document.getElementById("liveTemperature");
                     var humidityEl = document.getElementById("liveHumidity");
+                    var mqttStateEl = document.getElementById("liveMqttState");
                     if (temperatureEl) {
-                        temperatureEl.value = "—";
+                        temperatureEl.textContent = "—";
                     }
                     if (humidityEl) {
-                        humidityEl.value = "—";
+                        humidityEl.textContent = "—";
                     }
-                }
+                    if (mqttStateEl) {
+                        mqttStateEl.textContent = "Disconnected";
+                    }
+                });
+        }
+
+        function setLiveClimatePolling(enabled) {
+            if (liveClimatePollTimer !== null) {
+                clearInterval(liveClimatePollTimer);
+                liveClimatePollTimer = null;
+            }
+            if (!enabled) {
+                return;
+            }
+            updateLiveClimate();
+            liveClimatePollTimer = setInterval(updateLiveClimate, 2000);
+        }
+
+        function showSettingsTab(name) {
+            var buttons = document.querySelectorAll(".settings-tab-btn");
+            var panels = document.querySelectorAll(".settings-tab-panel");
+            var index;
+            for (index = 0; index < buttons.length; index++) {
+                buttons[index].classList.toggle("active", buttons[index].getAttribute("data-tab") === name);
+            }
+            for (index = 0; index < panels.length; index++) {
+                panels[index].classList.toggle("active", panels[index].id === "tab-" + name);
+            }
+            try {
+                localStorage.setItem("climateSettingsTab", name);
+            } catch (ignore) {
+            }
+        }
+
+        function showSection(name) {
+            var buttons = document.querySelectorAll(".sidebar-btn");
+            var sections = document.querySelectorAll(".section-panel");
+            var footer = document.getElementById("settingsFooter");
+            var index;
+            for (index = 0; index < buttons.length; index++) {
+                buttons[index].classList.toggle("active", buttons[index].getAttribute("data-section") === name);
+            }
+            for (index = 0; index < sections.length; index++) {
+                sections[index].classList.toggle("active", sections[index].id === "section-" + name);
+            }
+            if (footer) {
+                footer.classList.toggle("is-visible", name === "settings");
+            }
+            setLiveClimatePolling(name === "live");
+            try {
+                localStorage.setItem("climateMainSection", name);
+            } catch (ignore) {
+            }
+        }
+
+        function bindPasswordToggle(inputId, buttonId) {
+            var input = document.getElementById(inputId);
+            var button = document.getElementById(buttonId);
+            if (!input || !button) {
+                return;
+            }
+            button.addEventListener("click", function () {
+                var show = input.type === "password";
+                input.type = show ? "text" : "password";
+                button.textContent = show ? "Hide" : "Show";
+                button.setAttribute("aria-label", show ? "Hide password" : "Show password");
             });
         }
 
-        $(function () {
-            updateLiveClimate();
-            setInterval(updateLiveClimate, 1000);
+        document.addEventListener("DOMContentLoaded", function () {
+            var sidebarButtons = document.querySelectorAll(".sidebar-btn");
+            var tabButtons = document.querySelectorAll(".settings-tab-btn");
+            var index;
+            for (index = 0; index < sidebarButtons.length; index++) {
+                sidebarButtons[index].addEventListener("click", function (event) {
+                    showSection(event.currentTarget.getAttribute("data-section"));
+                });
+            }
+            for (index = 0; index < tabButtons.length; index++) {
+                tabButtons[index].addEventListener("click", function (event) {
+                    showSettingsTab(event.currentTarget.getAttribute("data-tab"));
+                });
+            }
+            bindPasswordToggle("wiFiPassword", "wiFiPasswordToggle");
+            bindPasswordToggle("mqttPassword", "mqttPasswordToggle");
+
+            var savedSection = null;
+            var savedTab = null;
+            try {
+                savedSection = localStorage.getItem("climateMainSection");
+                savedTab = localStorage.getItem("climateSettingsTab");
+            } catch (ignore) {
+            }
+            if (savedTab) {
+                showSettingsTab(savedTab);
+            } else {
+                showSettingsTab("wifi");
+            }
+            if (savedSection && document.getElementById("section-" + savedSection)) {
+                showSection(savedSection);
+            } else {
+                showSection("live");
+            }
         });
     </script>
 </head>
 <body>
-<div class="formBase form-flex-vertical-container">
+<div class="app-shell">
+    <nav class="sidebar-nav" role="navigation" aria-label="Main sections">
+        <h1 class="sidebar-title">Climate</h1>
+        <button type="button" class="sidebar-btn active" data-section="live">Live climate</button>
+        <button type="button" class="sidebar-btn" data-section="settings">Settings</button>
+        <button type="button" class="sidebar-btn" data-section="zigbee">Zigbee</button>
+        <button type="button" class="sidebar-btn" data-section="update">Update</button>
+    </nav>
 
-    <div class="formHeader">
-        Настройки WiFi
-    </div>
+    <div class="main-panel">
+        <section id="section-live" class="section-panel active" aria-label="Live climate">
+            <h2 class="section-title">Live climate</h2>
+            <div class="field">
+                <label>Temperature</label>
+                <p id="liveTemperature" class="status-value">—</p>
+            </div>
+            <div class="field">
+                <label>Humidity</label>
+                <p id="liveHumidity" class="status-value">—</p>
+            </div>
+            <div class="field">
+                <label>MQTT</label>
+                <p id="liveMqttState" class="status-value">—</p>
+            </div>
+            <div class="field">
+                <label>Firmware version</label>
+                <p id="liveFirmwareVersion" class="status-value">%firmwareVersion%</p>
+            </div>
+        </section>
 
-    <div class="form-flex-vertical-container">
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Firmware version</div>
-            <div class="formParamValue">
-                <input id="firmwareVersion" class="formStringParamValue" value="%firmwareVersion%" readonly>
-            </div>
-        </div>
+        <section id="section-settings" class="section-panel" aria-label="Settings">
+            <h2 class="section-title">Settings</h2>
+            <div id="saveError" class="save-error" role="alert" hidden></div>
+            <div id="saveSuccess" class="save-success" role="status" hidden></div>
 
-        <div class="form-inputField-container">
-            <div class="formParamCaption">WiFi SSID</div>
-            <div class="formParamValue">
-                <input id="wiFiSSID" class="formStringParamValue" value="%network>ssid%">
-            </div>
-        </div>
+            <nav class="tabs settings-tabs" role="tablist" aria-label="Settings groups">
+                <button type="button" class="settings-tab-btn tab-btn active" data-tab="wifi" role="tab">WiFi</button>
+                <button type="button" class="settings-tab-btn tab-btn" data-tab="mqtt" role="tab">MQTT</button>
+                <button type="button" class="settings-tab-btn tab-btn" data-tab="hardware" role="tab">Hardware</button>
+            </nav>
 
-        <div class="form-inputField-container">
-            <div class="formParamCaption">WiFi password</div>
-            <div class="formParamValue">
-                <input id="wiFiPassword" class="formStringParamValue" value="%network>password%">
-            </div>
-        </div>
+            <div class="tab-content">
+                <div id="tab-wifi" class="settings-tab-panel tab-panel active" role="tabpanel">
+                    <div class="field">
+                        <label for="wiFiSSID">WiFi SSID</label>
+                        <input id="wiFiSSID" type="text" autocomplete="off" value="%network>ssid%">
+                    </div>
+                    <div class="field">
+                        <label for="wiFiPassword">WiFi password</label>
+                        <div class="password-row">
+                            <input id="wiFiPassword" type="password" autocomplete="off" value="%network>password%">
+                            <button type="button" id="wiFiPasswordToggle" class="password-toggle" aria-label="Show password">Show</button>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="staMac">STA MAC</label>
+                        <input id="staMac" type="text" value="%network>staMac%" readonly>
+                    </div>
+                </div>
 
-        <div class="form-inputField-container">
-            <div class="formParamCaption">STA MAC</div>
-            <div class="formParamValue">
-                <input id="staMac" class="formStringParamValue" value="%network>staMac%" readonly>
-            </div>
-        </div>
+                <div id="tab-mqtt" class="settings-tab-panel tab-panel" role="tabpanel">
+                    <div class="field">
+                        <label for="mqttServer">MQTT server</label>
+                        <input id="mqttServer" type="text" autocomplete="off" value="%mqtt>server%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttPort">MQTT port</label>
+                        <input id="mqttPort" type="number" value="%mqtt>port%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttDeviceName">Unique device name</label>
+                        <input id="mqttDeviceName" type="text" autocomplete="off" value="%mqtt>deviceName%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttUsername">MQTT username</label>
+                        <input id="mqttUsername" type="text" autocomplete="off" value="%mqtt>username%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttPassword">MQTT password</label>
+                        <div class="password-row">
+                            <input id="mqttPassword" type="password" autocomplete="off" value="%mqtt>password%">
+                            <button type="button" id="mqttPasswordToggle" class="password-toggle" aria-label="Show password">Show</button>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="mqttReconnectIntervalMs">MQTT reconnect interval (ms)</label>
+                        <input id="mqttReconnectIntervalMs" type="number" value="%mqtt>reconnectIntervalMs%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttTopicTheDeviceIsAlive">Alive topic</label>
+                        <input id="mqttTopicTheDeviceIsAlive" type="text" autocomplete="off" value="%mqtt>topicTheDeviceIsAlive%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttTopicTheDeviceState">STATE topic</label>
+                        <input id="mqttTopicTheDeviceState" type="text" autocomplete="off" value="%mqtt>topicTheDeviceState%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttTopicToListenCommands">Commands topic</label>
+                        <input id="mqttTopicToListenCommands" type="text" autocomplete="off" value="%mqtt>topicToListenCommands%">
+                    </div>
+                    <div class="field">
+                        <label for="mqttTopicToListenServerWasBorn">Server-born topic</label>
+                        <input id="mqttTopicToListenServerWasBorn" type="text" autocomplete="off" value="%mqtt>topicToListenServerWasBorn%">
+                    </div>
+                </div>
 
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Mqtt server</div>
-            <div class="formParamValue">
-                <input id="mqttServer" class="formStringParamValue" value="%mqtt>server%">
+                <div id="tab-hardware" class="settings-tab-panel tab-panel" role="tabpanel">
+                    <div class="field">
+                        <label for="minReportIntervalSec">Min report interval (sec)</label>
+                        <input id="minReportIntervalSec" type="number" step="1"
+                               min="%device>minReportIntervalSec#min%" max="%device>minReportIntervalSec#max%"
+                               value="%device>minReportIntervalSec%">
+                    </div>
+                    <div class="field">
+                        <label for="minChangeToReport">Min change to report (°C / %%RH)</label>
+                        <input id="minChangeToReport" type="number" step="0.01"
+                               min="%device>minChangeToReport#min%" max="%device>minChangeToReport#max%"
+                               value="%device>minChangeToReport%">
+                    </div>
+                </div>
             </div>
-        </div>
+        </section>
 
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Mqtt port</div>
-            <div class="formParamValue">
-                <input id="mqttPort" class="formStringParamValue" value="%mqtt>port%">
+        <section id="section-zigbee" class="section-panel" aria-label="Zigbee">
+            <h2 class="section-title">Zigbee</h2>
+            <p class="field-hint" style="margin:0;color:var(--muted);font-size:0.875rem;">
+                Temporary overrides until the next reboot. Boot mode still follows GPIO2.
+            </p>
+            <div class="action-row">
+                <button type="button" class="btn btn-secondary btn-compact" onclick="pairWithZigbeeRouter()">
+                    Pair with zigbee router
+                </button>
+                <button type="button" class="btn btn-secondary btn-compact" onclick="switchToZigbee()">
+                    Switch to zigbee
+                </button>
             </div>
-        </div>
+        </section>
 
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Unique device name</div>
-            <div class="formParamValue">
-                <input id="mqttDeviceName" class="formStringParamValue" value="%mqtt>deviceName%">
-            </div>
-        </div>
-
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Mqtt reconnect interval (Ms)</div>
-            <div class="formParamValue">
-                <input id="mqttReconnectIntervalMs" class="formStringParamValue" value="%mqtt>reconnectIntervalMs%">
-            </div>
-        </div>
-
-        <div class="form-inputField-container">
-            <div class="formParamCaption">The name of the topic to report that the device is alive</div>
-            <div class="formParamValue">
-                <input id="mqttTopicTheDeviceIsAlive" class="formStringParamValue" value="%mqtt>topicTheDeviceIsAlive%">
-            </div>
-        </div>
-
-        <div class="form-inputField-container">
-            <div class="formParamCaption">STATE topic</div>
-            <div class="formParamValue">
-                <input id="mqttTopicTheDeviceState" class="formStringParamValue" value="%mqtt>topicTheDeviceState%">
-            </div>
-        </div>
-
-        <div class="form-inputField-container">
-            <div class="formParamCaption">The name of topic to listen for commands</div>
-            <div class="formParamValue">
-                <input id="mqttTopicToListenCommands" class="formStringParamValue" value="%mqtt>topicToListenCommands%">
-            </div>
-        </div>
-
-        <div class="form-inputField-container">
-            <div class="formParamCaption">The name of topic to listen when server has born again</div>
-            <div class="formParamValue">
-                <input id="mqttTopicToListenServerWasBorn" class="formStringParamValue" value="%mqtt>topicToListenServerWasBorn%">
-            </div>
-        </div>
-
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Min report interval (sec)</div>
-            <div class="formParamValue">
-                <input id="minReportIntervalSec" class="formStringParamValue" type="number" step="1"
-                       min="%device>minReportIntervalSec#min%" max="%device>minReportIntervalSec#max%"
-                       value="%device>minReportIntervalSec%">
-            </div>
-        </div>
-
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Min change to report (°C / %%RH)</div>
-            <div class="formParamValue">
-                <input id="minChangeToReport" class="formStringParamValue" type="number" step="0.01"
-                       min="%device>minChangeToReport#min%" max="%device>minChangeToReport#max%"
-                       value="%device>minChangeToReport%">
-            </div>
-        </div>
-
-        <div class="form-bottom">
-            <div class="form-bottom-row">
-                <button type="button" class="toolButton" onclick="saveSystemSettings()">Save</button>
-                <button type="button" class="toolButton" onclick="window.location='/'">Reload</button>
-            </div>
-            <div class="form-bottom-row">
-                <button type="button" class="toolButton toolButton-compact" onclick="pairWithZigbeeRouter()">Pair with zigbee router</button>
-                <button type="button" class="toolButton toolButton-compact" onclick="switchToZigbee()">Switch to zigbee</button>
-            </div>
-        </div>
-
-        <div class="formHeader2">Live climate</div>
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Temperature</div>
-            <div class="formParamValue">
-                <input id="liveTemperature" class="formStringParamValue" value="—" readonly>
-            </div>
-        </div>
-        <div class="form-inputField-container">
-            <div class="formParamCaption">Humidity</div>
-            <div class="formParamValue">
-                <input id="liveHumidity" class="formStringParamValue" value="—" readonly>
-            </div>
-        </div>
-
-        <div class="formHeader2">Firmware update</div>
-        <div class="form-inputField-container upload-card">
-            <div class="formParamCaption">Code (firmware.bin)</div>
-            <div class="formParamValue">
+        <section id="section-update" class="section-panel" aria-label="Update">
+            <h2 class="section-title">Update</h2>
+            <div class="upload-card">
+                <h3 class="upload-title">Firmware (firmware.bin)</h3>
                 <input id="updateCodeFile" type="file" accept=".bin,application/octet-stream">
                 <progress id="updateCodeProgress" class="progress-bar" max="100" value="0" hidden></progress>
                 <p id="updateCodeStatus" class="upload-status"></p>
-                <button type="button" class="toolButton"
+                <button type="button" class="btn btn-primary"
                         onclick="uploadFirmware('/update/code', 'updateCodeFile', 'updateCodeProgress', 'updateCodeStatus')">
                     Upload firmware
                 </button>
             </div>
-        </div>
+        </section>
     </div>
+</div>
 
+<div id="settingsFooter" class="page-footer" aria-label="Settings actions">
+    <div class="page-footer-inner">
+        <button type="button" class="btn btn-primary" onclick="saveSystemSettings()">Save</button>
+        <button type="button" class="btn btn-secondary" onclick="window.location='/'">Reload</button>
+    </div>
 </div>
 </body>
 </html>

@@ -49,6 +49,8 @@ SettingsManager::SettingsManager(){
 
         settings.minReportIntervalSec = 60;
         settings.minChangeToReport = 0.1f;
+        settings.mqttUsername[0] = '\0';
+        settings.mqttPassword[0] = '\0';
 
         saveSetting(true);
         LOGGER.warning("Settings has never been initialized");
@@ -59,8 +61,14 @@ SettingsManager::SettingsManager(){
 
             LOGGER.warning("Upgrade settings to version " + String(GLOBAL_CURRENT_SETTINGS_VERSION));
 
-            settings.minReportIntervalSec = 60;
-            settings.minChangeToReport = 0.1f;
+            if (settings.version < 2) {
+                settings.minReportIntervalSec = 60;
+                settings.minChangeToReport = 0.1f;
+            }
+            if (settings.version < 3) {
+                settings.mqttUsername[0] = '\0';
+                settings.mqttPassword[0] = '\0';
+            }
 
             settings.version = GLOBAL_CURRENT_SETTINGS_VERSION;
             LOGGER.warning(" Upgrade settings finished");
@@ -156,6 +164,12 @@ void SettingsManager::logSettings() {
         "      deviceReady topic: " + String(settings.topicTheDeviceIsAlive) + "/" + String(settings.mqttDeviceName)
     );
     LOGGER.info("      serverWasBorn topic: " + String(settings.topicToListenServerWasBorn));
+    LOGGER.info(
+        "      username: " + String(settings.mqttUsername[0] != '\0' ? settings.mqttUsername : "(none)")
+    );
+    LOGGER.info(
+        "      password: " + String(settings.mqttPassword[0] != '\0' ? "(set)" : "(none)")
+    );
     LOGGER.info("   device:");
     LOGGER.info("      minReportIntervalSec: " + String(settings.minReportIntervalSec));
     LOGGER.info("      minChangeToReport: " + String(settings.minChangeToReport));

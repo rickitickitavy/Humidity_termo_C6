@@ -107,6 +107,10 @@ TransportMode radioUiActiveTransport() {
     return activeTransport;
 }
 
+bool radioUiMqttConnected() {
+    return mqtt != nullptr && mqtt->isConnected();
+}
+
 void setup(){
 #ifdef CON_DEBUG
     delay(500);
