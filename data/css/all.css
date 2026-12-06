@@ -92,11 +92,20 @@ html, body {
 
 .form-bottom{
     display: flex;
-    flex-direction: row;
+    flex-direction: column;
     width: 100%;
-    height: 15mm;
+    height: auto;
     margin-bottom: 20mm;
-    /*background-color: #000066;*/
+    gap: 3mm;
+}
+
+.form-bottom-row{
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3mm;
+    width: 100%;
 }
 
 .form-inputField-container {
@@ -148,9 +157,20 @@ html, body {
 }
 
 .toolButton{
-    float: left;
-    margin-right: 10mm;
-    font-size: 12mm;
+    float: none;
+    margin-right: 0;
+    width: auto;
+    box-sizing: border-box;
+    padding: 2mm 4mm;
+    font-size: 6mm;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.toolButton-compact{
+    font-size: 3mm;
+    padding: 1.5mm 3mm;
 }
 
 .miniButtonIcon {

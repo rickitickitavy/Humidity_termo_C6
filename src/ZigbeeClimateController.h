@@ -9,6 +9,8 @@ public:
     bool begin(SwitchToWifiCallback onSwitchToWifi);
     void update();
     void stop();
+    void startPairing();
+    bool isStarted() const;
     bool isPairingActive() const;
 
 private:

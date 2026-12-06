@@ -1,5 +1,11 @@
 #include "Logger.h"
 
+// Firmware identity MAJOR.MINOR.BUILD — bump BUILD on every code change.
+#define FIRMWARE_VERSION_MAJOR 3
+#define FIRMWARE_VERSION_MINOR 0
+#define FIRMWARE_VERSION_BUILD 2
+#define FIRMWARE_VERSION_STR "3.0.2"
+
 #define PWM_MAX_WIDTH 1023
 
 #define CON_DEBUG_LEVEL_ALL 1

@@ -42,6 +42,8 @@ public:
 
     static void statusApiProcessor(AsyncWebServerRequest *request);
 
+    static void radioApiProcessor(AsyncWebServerRequest *request);
+
     static void loadFileByUrl(AsyncWebServerRequest *request);
 
     static bool isHttpUploadInProgress();
