@@ -65,6 +65,14 @@ SettingsNavigator::SettingsNavigator(SettingsManager *settingsManager) {
                                                                            31,
                                                                            (void *) &settings->topicToListenServerWasBorn[0],
                                                                            (void *) &settings->topicToListenServerWasBorn[0]);
+    this->paramDescriptors[activeParamDescriptors++] = new ParamDescriptor("mqtt>username", STRING, 0,
+                                                                           63,
+                                                                           (void *) &settings->mqttUsername[0],
+                                                                           (void *) &settings->mqttUsername[0]);
+    this->paramDescriptors[activeParamDescriptors++] = new ParamDescriptor("mqtt>password", STRING, 0,
+                                                                           63,
+                                                                           (void *) &settings->mqttPassword[0],
+                                                                           (void *) &settings->mqttPassword[0]);
     this->paramDescriptors[activeParamDescriptors++] = new ParamDescriptor(
         "device>minReportIntervalSec",
         INTEGER,
@@ -213,7 +221,8 @@ String SettingsNavigator::saveSettingsByNames(String *params, int paramsCount) {
             paramName.trim();
             value.trim();
 
-            if (param.isEmpty() || value.isEmpty()) {
+            // Empty values are allowed (optional fields such as MQTT username/password).
+            if (paramName.isEmpty()) {
                 return invalidParameterMessage;
             }
 
@@ -261,14 +270,17 @@ String SettingsNavigator::saveSettingByName(String paramName, String value) {
                     }
                 } else if (paramDescriptors[descriptorIndex]->paramType == STRING){
                     int valLen = value.length();
+                    const int maxLen = (int)paramDescriptors[descriptorIndex]->maxValue;
                     if ((valLen < paramDescriptors[descriptorIndex]->minValue)
-                            || (valLen > paramDescriptors[descriptorIndex]->maxValue)){
+                            || (valLen > maxLen)){
                         return "Length of \"" + paramName + "\" is not in diapason from "
                                + String(paramDescriptors[descriptorIndex]->minValue) + " to "
-                               + String(paramDescriptors[descriptorIndex]->maxValue);
+                               + String(maxLen);
                     } else {
-                        memset(paramDescriptors[descriptorIndex]->valueReferenceForWrite, 0, valLen+1);
-                        memcpy(paramDescriptors[descriptorIndex]->valueReferenceForWrite, value.c_str(), valLen);
+                        memset(paramDescriptors[descriptorIndex]->valueReferenceForWrite, 0, maxLen + 1);
+                        if (valLen > 0) {
+                            memcpy(paramDescriptors[descriptorIndex]->valueReferenceForWrite, value.c_str(), valLen);
+                        }
                     }
                 }
             } else {

@@ -215,7 +215,18 @@ void MqttClient::reconnect() {
         LOGGER.info("Attempting MQTT connection...");
         // Attempt to connect
         String deviceInputTopic = String(settings->mqttDeviceName) + "/" + String(settings->mqttDeviceName);
-        if (client->connect(deviceInputTopic.c_str())) {
+        bool connected = false;
+        if (settings->mqttUsername[0] != '\0') {
+            LOGGER.info("   MQTT connecting with username");
+            connected = client->connect(
+                deviceInputTopic.c_str(),
+                settings->mqttUsername,
+                settings->mqttPassword
+            );
+        } else {
+            connected = client->connect(deviceInputTopic.c_str());
+        }
+        if (connected) {
 
             LOGGER.info("   MQTT connected.");
 

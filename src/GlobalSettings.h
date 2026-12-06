@@ -1,7 +1,7 @@
 #ifndef EFLAME328_GLOBALSETTINGS_H
 #define EFLAME328_GLOBALSETTINGS_H
 
-#define GLOBAL_CURRENT_SETTINGS_VERSION 2
+#define GLOBAL_CURRENT_SETTINGS_VERSION 3
 #define GLOBAL_SETTINGS_MARKER_0 0x32
 #define GLOBAL_SETTINGS_MARKER_1 0x32
 #define GLOBAL_SETTINGS_MARKER_2 0x33
@@ -89,6 +89,16 @@ struct GlobalSettings {
      * Minimum absolute change (°C or %RH) from last publish to allow a new report.
      */
     float minChangeToReport;
+
+    /**
+     * Optional MQTT username. Empty means connect without credentials.
+     */
+    char mqttUsername[64];
+
+    /**
+     * Optional MQTT password. Used only when mqttUsername is non-empty.
+     */
+    char mqttPassword[64];
 
 };
 
