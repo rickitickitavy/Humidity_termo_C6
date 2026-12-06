@@ -127,6 +127,50 @@
             });
         }
 
+        function postRadioAction(action, confirmMessage) {
+            if (!window.confirm(confirmMessage)) {
+                return;
+            }
+            $.ajax({
+                url: "/radioApi",
+                method: "POST",
+                data: { action: action },
+                dataType: "json",
+                success: function (response) {
+                    if (response && response.ok) {
+                        return;
+                    }
+                    var errorCode = (response && response.error) ? response.error : "failed";
+                    if (errorCode === "already_zigbee") {
+                        alert("Already in Zigbee mode");
+                        return;
+                    }
+                    if (errorCode === "busy") {
+                        alert("Radio change already in progress");
+                        return;
+                    }
+                    alert("Radio request failed: " + errorCode);
+                },
+                error: function (xhr) {
+                    alert(xhr.statusText || "Radio request failed");
+                }
+            });
+        }
+
+        function pairWithZigbeeRouter() {
+            postRadioAction(
+                "pair",
+                "Pair with a Zigbee router? Wi-Fi stays up, Zigbee pairing starts, then the device stays in Zigbee until reboot."
+            );
+        }
+
+        function switchToZigbee() {
+            postRadioAction(
+                "switchZigbee",
+                "Switch to Zigbee until reboot? Wi-Fi will stop. This does not open pairing."
+            );
+        }
+
         function updateLiveClimate() {
             $.ajax({
                 url: "/statusApi",
@@ -173,6 +217,13 @@
     </div>
 
     <div class="form-flex-vertical-container">
+        <div class="form-inputField-container">
+            <div class="formParamCaption">Firmware version</div>
+            <div class="formParamValue">
+                <input id="firmwareVersion" class="formStringParamValue" value="%firmwareVersion%" readonly>
+            </div>
+        </div>
+
         <div class="form-inputField-container">
             <div class="formParamCaption">WiFi SSID</div>
             <div class="formParamValue">
@@ -269,8 +320,14 @@
         </div>
 
         <div class="form-bottom">
-            <button class="toolButton" onclick="saveSystemSettings()">Сохранить</button>
-            <button class="toolButton" onclick="window.location='/'">Отмена</button>
+            <div class="form-bottom-row">
+                <button type="button" class="toolButton" onclick="saveSystemSettings()">Save</button>
+                <button type="button" class="toolButton" onclick="window.location='/'">Reload</button>
+            </div>
+            <div class="form-bottom-row">
+                <button type="button" class="toolButton toolButton-compact" onclick="pairWithZigbeeRouter()">Pair with zigbee router</button>
+                <button type="button" class="toolButton toolButton-compact" onclick="switchToZigbee()">Switch to zigbee</button>
+            </div>
         </div>
 
         <div class="formHeader2">Live climate</div>

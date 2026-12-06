@@ -232,6 +232,11 @@ void onCustomClusterCommand(const ezb_zcl_manuf_spec_cmd_message_t *message) {
 ZigbeeClimateController zigbeeClimateController;
 
 bool ZigbeeClimateController::begin(SwitchToWifiCallback onSwitchToWifi) {
+    if (started) {
+        switchToWifiCallback = onSwitchToWifi;
+        gSwitchToWifiCallback = onSwitchToWifi;
+        return true;
+    }
     switchToWifiCallback = onSwitchToWifi;
     gSwitchToWifiCallback = onSwitchToWifi;
     gHumidityClusterReady = false;
@@ -306,7 +311,7 @@ bool ZigbeeClimateController::begin(SwitchToWifiCallback onSwitchToWifi) {
 }
 
 void ZigbeeClimateController::requestPairing() {
-    LOGGER.info("GPIO pairing — Zigbee factoryReset");
+    LOGGER.info("Zigbee pairing — factoryReset");
     storeJoinedFlag(false);
     gTemperatureBoundOk = false;
     gHumidityBoundOk = false;
@@ -314,6 +319,14 @@ void ZigbeeClimateController::requestPairing() {
     statusLed.setPairingActive(true);
     delay(200);
     Zigbee.factoryReset(true);
+}
+
+void ZigbeeClimateController::startPairing() {
+    if (!started) {
+        LOGGER.error("startPairing ignored — Zigbee not started");
+        return;
+    }
+    requestPairing();
 }
 
 void ZigbeeClimateController::refreshPairingState(unsigned long nowMs) {
@@ -404,6 +417,10 @@ void ZigbeeClimateController::stop() {
     gLastBindAttemptMs = 0;
     statusLed.setPairingActive(false);
     LOGGER.info("Zigbee stopped");
+}
+
+bool ZigbeeClimateController::isStarted() const {
+    return started;
 }
 
 bool ZigbeeClimateController::isPairingActive() const {

@@ -5,11 +5,18 @@
 #include "WebServerController.h"
 #include "Defines.h"
 #include "Logger.h"
+#include "RadioUiHandoff.h"
 #include "WiFiController.h"
 #include "Whtm03Sensor.h"
 #include "generated/EmbeddedWebAssets.h"
 #include <Update.h>
 #include <WiFi.h>
+
+namespace {
+String firmwareVersionJsonField() {
+    return String("\"firmwareVersion\":\"") + FIRMWARE_VERSION_STR + "\"";
+}
+}  // namespace
 
 String TEXT_PLAN = "text/plan";
 String TEXT_JSON = "text/json";
@@ -87,6 +94,7 @@ WebServerController::WebServerController(SettingsManager *settingsManager) {
     webServer->on("/settingsApi", HTTP_GET, settingsApiProcessor);
     webServer->on("/settingsApi", HTTP_POST, settingsApiProcessor);
     webServer->on("/statusApi", HTTP_GET, statusApiProcessor);
+    webServer->on("/radioApi", HTTP_POST, radioApiProcessor);
 
     webServer->on(
         "/update/code",
@@ -117,7 +125,8 @@ bool WebServerController::isHttpUploadInProgress() {
 
 void WebServerController::statusApiProcessor(AsyncWebServerRequest *request) {
     String json = "{";
-    json += "\"available\":";
+    json += firmwareVersionJsonField();
+    json += ",\"available\":";
     json += whtm03Sensor.available() ? "true" : "false";
     json += ",\"hasReading\":";
     json += whtm03Sensor.hasValidReading() ? "true" : "false";
@@ -134,6 +143,34 @@ void WebServerController::statusApiProcessor(AsyncWebServerRequest *request) {
     }
     json += "}";
     request->send(200, TEXT_JSON, json);
+}
+
+void WebServerController::radioApiProcessor(AsyncWebServerRequest *request) {
+    const String action = request->arg("action");
+    if (action.isEmpty()) {
+        request->send(400, TEXT_JSON, "{\"ok\":false,\"error\":\"missing_action\"}");
+        return;
+    }
+
+    RadioUiRequestStatus status = RadioUiRequestStatus::Busy;
+    if (action == "switchZigbee") {
+        status = radioUiRequestSwitchToZigbee();
+    } else if (action == "pair") {
+        status = radioUiRequestPairZigbee();
+    } else {
+        request->send(400, TEXT_JSON, "{\"ok\":false,\"error\":\"unknown_action\"}");
+        return;
+    }
+
+    if (status == RadioUiRequestStatus::Accepted) {
+        request->send(200, TEXT_JSON, "{\"ok\":true}");
+        return;
+    }
+    if (status == RadioUiRequestStatus::AlreadyZigbee) {
+        request->send(200, TEXT_JSON, "{\"ok\":false,\"error\":\"already_zigbee\"}");
+        return;
+    }
+    request->send(200, TEXT_JSON, "{\"ok\":false,\"error\":\"busy\"}");
 }
 
 bool WebServerController::isOtaAllowed() {
@@ -319,6 +356,9 @@ void WebServerController::loadFileByUrl(AsyncWebServerRequest *request) {
 String WebServerController::systemSettingsProcessor(const String &paramName) {
     if (paramName == "network>staMac") {
         return WiFiController::staMacAddress();
+    }
+    if (paramName == "firmwareVersion") {
+        return String(FIRMWARE_VERSION_STR);
     }
     return settingsManager->getNavigator()->getSettingByName(paramName);
 }

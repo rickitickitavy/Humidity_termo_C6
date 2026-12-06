@@ -3,13 +3,16 @@
 //
 #include <Arduino.h>
 #include <ArduinoOTA.h>
+#include <WiFi.h>
 #include "WiFiController.h"
 #include "MqttClient.h"
 #include "WebServerController.h"
 #include "Whtm03Sensor.h"
 #include "RadioMode.h"
+#include "RadioUiHandoff.h"
 #include "StatusLed.h"
 #include "ZigbeeClimateController.h"
+#include "Defines.h"
 #include "Logger.h"
 
 unsigned long lastWork;
@@ -21,6 +24,9 @@ MqttClient *mqtt = nullptr;
 TransportMode activeTransport = TransportMode::WifiMqtt;
 bool wifiPathStarted = false;
 volatile bool pendingSwitchToWifi = false;
+volatile bool pendingUiSwitchToZigbee = false;
+volatile bool pendingUiPairZigbee = false;
+bool uiPairKeepWifiUntilJoin = false;
 
 void onMqttMessage(char *topic, byte *payload, unsigned int length) {
     if (mqtt != nullptr) {
@@ -51,8 +57,54 @@ void startWifiMqttPath() {
     activeTransport = TransportMode::WifiMqtt;
 }
 
+void stopWifiMqttPath() {
+    if (!wifiPathStarted) {
+        return;
+    }
+    LOGGER.info("Stopping Wi-Fi/MQTT path");
+    mqtt = nullptr;
+    wiFiController = nullptr;
+    WiFi.disconnect(true, true);
+    WiFi.mode(WIFI_OFF);
+    wifiPathStarted = false;
+    uiPairKeepWifiUntilJoin = false;
+}
+
 void onZigbeeSwitchToWifi() {
     pendingSwitchToWifi = true;
+}
+
+bool startZigbeePath() {
+    statusLed.setMqttFailed(false);
+    if (!zigbeeClimateController.begin(onZigbeeSwitchToWifi)) {
+        LOGGER.error("Zigbee start failed");
+        return false;
+    }
+    activeTransport = TransportMode::Zigbee;
+    return true;
+}
+
+RadioUiRequestStatus radioUiRequestSwitchToZigbee() {
+    if (activeTransport == TransportMode::Zigbee && zigbeeClimateController.isStarted()) {
+        return RadioUiRequestStatus::AlreadyZigbee;
+    }
+    if (pendingUiSwitchToZigbee || pendingUiPairZigbee || pendingSwitchToWifi) {
+        return RadioUiRequestStatus::Busy;
+    }
+    pendingUiSwitchToZigbee = true;
+    return RadioUiRequestStatus::Accepted;
+}
+
+RadioUiRequestStatus radioUiRequestPairZigbee() {
+    if (pendingUiSwitchToZigbee || pendingUiPairZigbee || pendingSwitchToWifi) {
+        return RadioUiRequestStatus::Busy;
+    }
+    pendingUiPairZigbee = true;
+    return RadioUiRequestStatus::Accepted;
+}
+
+TransportMode radioUiActiveTransport() {
+    return activeTransport;
 }
 
 void setup(){
@@ -65,6 +117,7 @@ void setup(){
     LOGGER.info("Started UART at 115200");
 #endif
     LOGGER.info("Starting...");
+    LOGGER.info(String("Firmware ") + FIRMWARE_VERSION_STR);
 
     radioMode.beginPins();
     statusLed.begin();
@@ -81,8 +134,7 @@ void setup(){
         startWifiMqttPath();
     } else {
         LOGGER.info("GPIO2 High — Zigbee router mode");
-        statusLed.setMqttFailed(false);
-        if (!zigbeeClimateController.begin(onZigbeeSwitchToWifi)) {
+        if (!startZigbeePath()) {
             LOGGER.error("Zigbee start failed — falling back to Wi-Fi/MQTT for this boot");
             startWifiMqttPath();
         }
@@ -99,16 +151,72 @@ void loop(){
     if (pendingSwitchToWifi) {
         pendingSwitchToWifi = false;
         LOGGER.info("Switching from Zigbee to Wi-Fi/MQTT for this boot");
+        uiPairKeepWifiUntilJoin = false;
         zigbeeClimateController.stop();
         delay(200);
         startWifiMqttPath();
     }
 
-    if (activeTransport == TransportMode::Zigbee && !wifiPathStarted) {
+    if (pendingUiSwitchToZigbee) {
+        pendingUiSwitchToZigbee = false;
+        LOGGER.info("UI switch to Zigbee for this boot (no pairing)");
+        uiPairKeepWifiUntilJoin = false;
+        stopWifiMqttPath();
+        delay(200);
+        if (!startZigbeePath()) {
+            LOGGER.error("UI switch to Zigbee failed — restoring Wi-Fi/MQTT");
+            startWifiMqttPath();
+        }
+    }
+
+    if (pendingUiPairZigbee) {
+        pendingUiPairZigbee = false;
+        LOGGER.info("UI pair with Zigbee router");
+        if (!wifiPathStarted) {
+            startWifiMqttPath();
+        }
+        if (!zigbeeClimateController.isStarted()) {
+            if (!startZigbeePath()) {
+                LOGGER.error("UI pair — Zigbee start failed");
+            } else {
+                uiPairKeepWifiUntilJoin = true;
+                zigbeeClimateController.startPairing();
+            }
+        } else {
+            activeTransport = TransportMode::Zigbee;
+            uiPairKeepWifiUntilJoin = true;
+            zigbeeClimateController.startPairing();
+        }
+    }
+
+    if (uiPairKeepWifiUntilJoin && zigbeeClimateController.isStarted()
+        && !zigbeeClimateController.isPairingActive()) {
+        LOGGER.info("UI pair join done — stopping Wi-Fi, staying Zigbee until reboot");
+        stopWifiMqttPath();
+        activeTransport = TransportMode::Zigbee;
+    }
+
+    if (zigbeeClimateController.isStarted()) {
         zigbeeClimateController.update();
-        // Hold WHTM-03 collect until Zigbee join finishes.
+    }
+
+    if (activeTransport == TransportMode::Zigbee && !wifiPathStarted) {
         if (!zigbeeClimateController.isPairingActive()) {
             whtm03Sensor.update();
+        }
+        return;
+    }
+
+    if (activeTransport == TransportMode::Zigbee && wifiPathStarted) {
+        // Concurrent UI-pair window: keep Wi-Fi/console alive until join.
+        if (!zigbeeClimateController.isPairingActive()) {
+            whtm03Sensor.update();
+        }
+        if (wiFiController != nullptr) {
+            wiFiController->update();
+        }
+        if (!WebServerController::isHttpUploadInProgress()) {
+            ArduinoOTA.handle();
         }
         return;
     }
