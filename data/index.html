@@ -236,8 +236,14 @@
                     var temperatureEl = document.getElementById("liveTemperature");
                     var humidityEl = document.getElementById("liveHumidity");
                     var versionEl = document.getElementById("liveFirmwareVersion");
+                    var mqttStateEl = document.getElementById("liveMqttState");
                     if (versionEl && response && response.firmwareVersion) {
                         versionEl.textContent = response.firmwareVersion;
+                    }
+                    if (mqttStateEl) {
+                        mqttStateEl.textContent = (response && response.mqttConnected)
+                            ? "Connected"
+                            : "Disconnected";
                     }
                     if (!temperatureEl || !humidityEl) {
                         return;
@@ -253,11 +259,15 @@
                 .catch(function () {
                     var temperatureEl = document.getElementById("liveTemperature");
                     var humidityEl = document.getElementById("liveHumidity");
+                    var mqttStateEl = document.getElementById("liveMqttState");
                     if (temperatureEl) {
                         temperatureEl.textContent = "—";
                     }
                     if (humidityEl) {
                         humidityEl.textContent = "—";
+                    }
+                    if (mqttStateEl) {
+                        mqttStateEl.textContent = "Disconnected";
                     }
                 });
         }
@@ -382,6 +392,10 @@
             <div class="field">
                 <label>Humidity</label>
                 <p id="liveHumidity" class="status-value">—</p>
+            </div>
+            <div class="field">
+                <label>MQTT</label>
+                <p id="liveMqttState" class="status-value">—</p>
             </div>
             <div class="field">
                 <label>Firmware version</label>

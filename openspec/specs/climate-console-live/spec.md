@@ -98,6 +98,17 @@ The Live climate section SHALL show the current firmware version string from the
 - **WHEN** the Live climate section is open
 - **THEN** the firmware version is displayed as a clear readonly value
 
+### Requirement: MQTT connection state on Live climate
+The Live climate section SHALL show the current MQTT connection state as Connected or Disconnected, refreshed with the same live poll as climate values.
+
+#### Scenario: MQTT connected
+- **WHEN** the Live climate section is open and the device MQTT client is connected to the broker
+- **THEN** the MQTT state field shows Connected
+
+#### Scenario: MQTT disconnected
+- **WHEN** the Live climate section is open and the device MQTT client is not connected (including Zigbee-only / no MQTT client)
+- **THEN** the MQTT state field shows Disconnected
+
 ### Requirement: Update section for firmware upload
 The **Update** sidebar section SHALL host the firmware file picker, progress, status, and upload action using the existing firmware update endpoint.
 
