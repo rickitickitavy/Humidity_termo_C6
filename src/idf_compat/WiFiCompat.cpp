@@ -3,6 +3,8 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_coexist.h"
+#include "soc/soc_caps.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -107,6 +109,15 @@ bool ensureInit() {
         return false;
     }
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE && SOC_IEEE802154_SUPPORTED
+    // Required for Wi-Fi to get RF airtime after the 802.15.4/Zigbee stack
+    // has been initialized. Without this, a post-Zigbee STA scan sees no APs
+    // even when the 802.15.4 radio has been disabled.
+    const esp_err_t coexErr = esp_coex_wifi_i154_enable();
+    if (coexErr != ESP_OK) {
+        ESP_LOGW(kTag, "esp_coex_wifi_i154_enable: %s", esp_err_to_name(coexErr));
+    }
+#endif
     esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifiEventHandler, nullptr, nullptr);
     esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifiEventHandler, nullptr, nullptr);
     s_inited = true;
@@ -253,29 +264,63 @@ bool WiFiClass::softAP(const char *ssid, const char *password, int channel, int 
     if (!ensureInit()) {
         return false;
     }
+    if (ssid == nullptr || ssid[0] == '\0') {
+        ESP_LOGE(kTag, "softAP: SSID missing");
+        return false;
+    }
+    const size_t ssidLen = strnlen(ssid, sizeof(wifi_ap_config_t::ssid));
+    if (ssidLen == 0 || ssidLen > sizeof(wifi_ap_config_t::ssid)) {
+        ESP_LOGE(kTag, "softAP: invalid SSID length %u", (unsigned)ssidLen);
+        return false;
+    }
+    const size_t passwordLen = password != nullptr ? strlen(password) : 0;
+    if (passwordLen > 0 && (passwordLen < 8 || passwordLen > 63)) {
+        ESP_LOGE(kTag, "softAP: invalid password length %u (WPA2 requires 8..63)", (unsigned)passwordLen);
+        return false;
+    }
     if (s_mode != WIFI_MODE_AP && s_mode != WIFI_MODE_APSTA) {
         if (!mode(WIFI_MODE_AP)) {
             return false;
         }
     }
     wifi_config_t apConfig = {};
-    if (ssid != nullptr) {
-        strncpy(reinterpret_cast<char *>(apConfig.ap.ssid), ssid, sizeof(apConfig.ap.ssid) - 1);
-    }
+    memcpy(apConfig.ap.ssid, ssid, ssidLen);
+    apConfig.ap.ssid_len = (uint8_t)ssidLen;
     apConfig.ap.channel = (uint8_t)(channel > 0 ? channel : 1);
     apConfig.ap.ssid_hidden = (uint8_t)(ssidHidden ? 1 : 0);
     apConfig.ap.max_connection = (uint8_t)(maxConnection > 0 ? maxConnection : 4);
-    if (password != nullptr && strlen(password) >= 8) {
-        strncpy(reinterpret_cast<char *>(apConfig.ap.password), password, sizeof(apConfig.ap.password) - 1);
+    // Match Arduino WiFiAPClass::softAP defaults: CCMP-only WPA2 and 100 TU beacon.
+    apConfig.ap.beacon_interval = 100;
+    apConfig.ap.dtim_period = 1;
+    apConfig.ap.pmf_cfg.capable = false;
+    apConfig.ap.pmf_cfg.required = false;
+    if (passwordLen > 0) {
+        memcpy(apConfig.ap.password, password, passwordLen);
         apConfig.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        apConfig.ap.pairwise_cipher = WIFI_CIPHER_TYPE_CCMP;
     } else {
         apConfig.ap.authmode = WIFI_AUTH_OPEN;
+        apConfig.ap.pairwise_cipher = WIFI_CIPHER_TYPE_NONE;
     }
-    apConfig.ap.pmf_cfg.required = false;
     const esp_err_t err = esp_wifi_set_config(WIFI_IF_AP, &apConfig);
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "softAP config: %s", esp_err_to_name(err));
         return false;
+    }
+    wifi_config_t applied = {};
+    if (esp_wifi_get_config(WIFI_IF_AP, &applied) == ESP_OK) {
+        const size_t appliedPasswordLen = strnlen(
+            reinterpret_cast<const char *>(applied.ap.password),
+            sizeof(applied.ap.password));
+        ESP_LOGI(
+            kTag,
+            "softAP applied: ssid=%s len=%u authmode=%d cipher=%d pwlen=%u beacon=%u",
+            reinterpret_cast<const char *>(applied.ap.ssid),
+            (unsigned)applied.ap.ssid_len,
+            (int)applied.ap.authmode,
+            (int)applied.ap.pairwise_cipher,
+            (unsigned)appliedPasswordLen,
+            (unsigned)applied.ap.beacon_interval);
     }
     return true;
 }

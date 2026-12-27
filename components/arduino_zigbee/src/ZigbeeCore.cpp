@@ -20,6 +20,8 @@
 
 #include "ZigbeeHandlers.cpp"
 #include <set>
+#include "esp_ieee802154.h"
+#include "soc/soc_caps.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,6 +31,67 @@ extern zb_ret_t zb_nvram_write_dataset(zb_nvram_dataset_types_t t);             
 extern void zb_set_ed_node_descriptor(bool power_src, bool rx_on_when_idle, bool alloc_addr);  // sleepy device power mode workaround
 #ifdef __cplusplus
 }
+#endif
+
+#if SOC_IEEE802154_SUPPORTED
+// The IEEE 802.15.4 driver resets its MAC PIB when esp_ieee802154_enable()
+// re-initializes it. Save/restore the radio settings across stop()/start() so a
+// paused Zigbee router can come back on the same PAN/channel/addresses.
+namespace {
+struct RadioPibState {
+  uint8_t channel;
+  uint16_t panid;
+  uint16_t shortAddr;
+  uint8_t extAddr[8];
+  bool promiscuous;
+  bool coordinator;
+  bool rxWhenIdle;
+  esp_ieee802154_pending_mode_t pendingMode;
+  int8_t ccaThreshold;
+  esp_ieee802154_cca_mode_t ccaMode;
+  esp_ieee802154_txpower_table_t powerTable;
+};
+
+RadioPibState s_radioPib = {};
+
+void radioPibSave() {
+  s_radioPib.channel = esp_ieee802154_get_channel();
+  s_radioPib.panid = esp_ieee802154_get_panid();
+  s_radioPib.shortAddr = esp_ieee802154_get_short_address();
+  esp_ieee802154_get_extended_address(s_radioPib.extAddr);
+  s_radioPib.promiscuous = esp_ieee802154_get_promiscuous();
+  s_radioPib.coordinator = esp_ieee802154_get_coordinator();
+  s_radioPib.rxWhenIdle = esp_ieee802154_get_rx_when_idle();
+  s_radioPib.pendingMode = esp_ieee802154_get_pending_mode();
+  s_radioPib.ccaThreshold = esp_ieee802154_get_cca_threshold();
+  s_radioPib.ccaMode = esp_ieee802154_get_cca_mode();
+  esp_ieee802154_get_power_table(&s_radioPib.powerTable);
+}
+
+void radioPibRestore() {
+  esp_ieee802154_set_power_table(s_radioPib.powerTable);
+  esp_ieee802154_set_channel(s_radioPib.channel);
+  esp_ieee802154_set_panid(s_radioPib.panid);
+  esp_ieee802154_set_short_address(s_radioPib.shortAddr);
+  esp_ieee802154_set_extended_address(s_radioPib.extAddr);
+  esp_ieee802154_set_promiscuous(s_radioPib.promiscuous);
+  esp_ieee802154_set_coordinator(s_radioPib.coordinator);
+  esp_ieee802154_set_pending_mode(s_radioPib.pendingMode);
+  esp_ieee802154_set_cca_threshold(s_radioPib.ccaThreshold);
+  esp_ieee802154_set_cca_mode(s_radioPib.ccaMode);
+  esp_ieee802154_set_rx_when_idle(s_radioPib.rxWhenIdle);
+  if (s_radioPib.rxWhenIdle) {
+    esp_ieee802154_receive();
+  }
+  log_v(
+    "Restored 802.15.4 radio: channel %u, PAN 0x%04x, short 0x%04x, rx_when_idle %d",
+    s_radioPib.channel,
+    s_radioPib.panid,
+    s_radioPib.shortAddr,
+    s_radioPib.rxWhenIdle
+  );
+}
+}  // namespace
 #endif
 
 static bool edBatteryPowered = false;
@@ -833,20 +896,45 @@ void ZigbeeCore::setNVRAMChannelMask(uint32_t mask) {
 
 void ZigbeeCore::stop() {
   if (started()) {
-    vTaskSuspend(xTaskGetHandle("Zigbee_main"));
-    log_v("Zigbee stack stopped");
+    TaskHandle_t task = xTaskGetHandle("Zigbee_main");
+    if (task != nullptr) {
+      vTaskSuspend(task);
+    }
     _started = false;
+#if SOC_IEEE802154_SUPPORTED
+    // Suspend alone leaves the native 802.15.4 radio enabled. On the shared
+    // C6 RF it blocks Wi-Fi scan/join (ZCL switch-to-WiFi ended in SoftAP).
+    radioPibSave();
+    const esp_err_t radioErr = esp_ieee802154_disable();
+    if (radioErr != ESP_OK) {
+      log_w("Failed to disable IEEE802.15.4 radio: %s", esp_err_to_name(radioErr));
+    }
+#endif
+    log_i("Zigbee stack stopped");
   }
-  return;
 }
 
 void ZigbeeCore::start() {
   if (!started()) {
-    vTaskResume(xTaskGetHandle("Zigbee_main"));
-    log_v("Zigbee stack started");
+    TaskHandle_t task = xTaskGetHandle("Zigbee_main");
+    if (task == nullptr) {
+      log_e("Zigbee start ignored: task not created");
+      return;
+    }
+#if SOC_IEEE802154_SUPPORTED
+    // Let Wi-Fi PHY cleanup finish before reclaiming the shared radio.
+    vTaskDelay(pdMS_TO_TICKS(50));
+    const esp_err_t radioErr = esp_ieee802154_enable();
+    if (radioErr != ESP_OK) {
+      log_w("Failed to enable IEEE802.15.4 radio: %s", esp_err_to_name(radioErr));
+    } else {
+      radioPibRestore();
+    }
+#endif
+    vTaskResume(task);
     _started = true;
+    log_i("Zigbee stack started");
   }
-  return;
 }
 
 // Function to convert enum value to string
