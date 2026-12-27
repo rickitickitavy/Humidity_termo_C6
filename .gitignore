@@ -6,6 +6,13 @@
 .pio/
 include/generated/EmbeddedWebAssets.h
 
+# ESP-IDF / PlatformIO generated artifacts
+.dummy/
+managed_components/
+dependencies.lock
+sdkconfig.esp32-c6
+sdkconfig.old
+
 # Node artifact files
 node_modules/
 dist/
@@ -15,6 +22,7 @@ dist/
 
 # Compiled Python bytecode
 *.py[cod]
+__pycache__/
 
 # Log files
 *.log

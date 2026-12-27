@@ -1,0 +1,32 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "bash|write|edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/.dsh/hooks/claude_hook.py\" ]; then python3 \"$CLAUDE_PROJECT_DIR/.dsh/hooks/claude_hook.py\"; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/.dsh/hooks/inject-no-unilateral-behavior.py\" ]; then python3 \"$CLAUDE_PROJECT_DIR/.dsh/hooks/inject-no-unilateral-behavior.py\"; fi",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "if [ -f \"$CLAUDE_PROJECT_DIR/.dsh/hooks/inject-no-other-projects.py\" ]; then python3 \"$CLAUDE_PROJECT_DIR/.dsh/hooks/inject-no-other-projects.py\"; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -50,6 +50,7 @@ private:
 
 public:
     MqttClient(GlobalSettings *settings);
+    ~MqttClient();
 
     void setMessageCallback(MessageCallback callback);
     void onMessage(char *topic, byte *payload, unsigned int length);

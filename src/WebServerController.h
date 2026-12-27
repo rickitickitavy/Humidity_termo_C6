@@ -15,39 +15,23 @@
 #define PROFILES_OPERATION_SAVE "save"
 #define PROFILES_OPERATION_REMOVE "remove"
 
-#include <ESPAsyncWebServer.h>
+#include <Arduino.h>
 #include "SettingsManager.h"
 
 class WebServerController {
 private:
-    AsyncWebServer* webServer;
-
-    static bool httpUploadInProgress;
-
     static bool isOtaAllowed();
-    static void updateCodePostProcessor(AsyncWebServerRequest *request);
-    static void updateUploadHandler(AsyncWebServerRequest *request, const String &filename, size_t index,
-                                    uint8_t *data, size_t len, bool final);
 
 public:
     static SettingsManager* settingsManager;
     WebServerController(SettingsManager* settingsManager);
 
-    /** Rebind listen socket after STA drop/reconnect (AsyncWebServer stays dead otherwise). */
+    /** Kept for API compatibility; the ESP-IDF HTTP server socket survives STA reconnects. */
     void rebind();
 
     static String systemSettingsProcessor(const String& paramName);
 
-    static void settingsApiProcessor(AsyncWebServerRequest *request);
-
-    static void statusApiProcessor(AsyncWebServerRequest *request);
-
-    static void radioApiProcessor(AsyncWebServerRequest *request);
-
-    static void loadFileByUrl(AsyncWebServerRequest *request);
-
     static bool isHttpUploadInProgress();
-
 };
 
 extern String TEXT_PLAN;

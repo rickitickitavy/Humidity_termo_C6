@@ -2,8 +2,11 @@
 // Created by dsporykhin on 13.02.21.
 //
 #include <Arduino.h>
-#include <ArduinoOTA.h>
 #include <WiFi.h>
+#include "esp_err.h"
+#include "nvs_flash.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "WiFiController.h"
 #include "MqttClient.h"
 #include "WebServerController.h"
@@ -45,9 +48,6 @@ void startWifiMqttPath() {
     wiFiController = new WiFiController(settingsManager);
     LOGGER.info("WiFi controller started");
 
-    ArduinoOTA.begin();
-    LOGGER.info("OTA started");
-
     mqtt = new MqttClient(settingsManager->getSettings());
     mqtt->setMessageCallback(onMqttMessage);
     LOGGER.info("MQTT client started");
@@ -62,8 +62,14 @@ void stopWifiMqttPath() {
         return;
     }
     LOGGER.info("Stopping Wi-Fi/MQTT path");
-    mqtt = nullptr;
-    wiFiController = nullptr;
+    if (mqtt != nullptr) {
+        delete mqtt;
+        mqtt = nullptr;
+    }
+    if (wiFiController != nullptr) {
+        delete wiFiController;
+        wiFiController = nullptr;
+    }
     WiFi.disconnect(true, true);
     WiFi.mode(WIFI_OFF);
     wifiPathStarted = false;
@@ -219,9 +225,6 @@ void loop(){
         if (wiFiController != nullptr) {
             wiFiController->update();
         }
-        if (!WebServerController::isHttpUploadInProgress()) {
-            ArduinoOTA.handle();
-        }
         return;
     }
 
@@ -232,10 +235,23 @@ void loop(){
         wiFiController->update();
     }
 
-    if (!WebServerController::isHttpUploadInProgress()) {
-        ArduinoOTA.handle();
-    }
     if (mqtt != nullptr) {
         mqtt->dispatch();
+    }
+}
+
+extern "C" void app_main(void) {
+    esp_err_t nvsErr = nvs_flash_init();
+    if (nvsErr == ESP_ERR_NVS_NO_FREE_PAGES || nvsErr == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nvsErr = nvs_flash_init();
+    }
+    if (nvsErr != ESP_OK) {
+        LOGGER.error(String("NVS init failed: ") + String((int)nvsErr));
+    }
+    setup();
+    while (true) {
+        loop();
+        delay(1);
     }
 }
