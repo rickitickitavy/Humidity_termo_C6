@@ -33,6 +33,17 @@ MqttClient::MqttClient(GlobalSettings *settings) {
     lastCheckTime = 0;
 }
 
+MqttClient::~MqttClient() {
+    if (client != nullptr) {
+        delete client;
+        client = nullptr;
+    }
+    if (espClient != nullptr) {
+        delete espClient;
+        espClient = nullptr;
+    }
+}
+
 void MqttClient::setMessageCallback(MessageCallback callback) {
     if (client != nullptr && callback != nullptr) {
         client->setCallback(callback);
