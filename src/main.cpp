@@ -3,7 +3,9 @@
 //
 #include <Arduino.h>
 #include <WiFi.h>
+#include "esp_attr.h"
 #include "esp_err.h"
+#include "esp_system.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -30,6 +32,28 @@ volatile bool pendingSwitchToWifi = false;
 volatile bool pendingUiSwitchToZigbee = false;
 volatile bool pendingUiPairZigbee = false;
 bool uiPairKeepWifiUntilJoin = false;
+
+namespace {
+constexpr uint32_t kUiForceZigbeeMagic = 0x5A474231u;  // "ZGB1"
+RTC_NOINIT_ATTR volatile uint32_t s_uiForceZigbeeMagic;
+RTC_NOINIT_ATTR volatile uint32_t s_uiForceZigbeeMagicInv;
+
+bool consumeUiForceZigbeeBoot() {
+    const bool armed = (s_uiForceZigbeeMagic == kUiForceZigbeeMagic)
+        && (s_uiForceZigbeeMagicInv == ~kUiForceZigbeeMagic);
+    if (armed) {
+        s_uiForceZigbeeMagic = 0;
+        s_uiForceZigbeeMagicInv = 0;
+    }
+    return armed;
+}
+
+void rebootIntoZigbeeBootPath() {
+    s_uiForceZigbeeMagic = kUiForceZigbeeMagic;
+    s_uiForceZigbeeMagicInv = ~kUiForceZigbeeMagic;
+    ESP.restart();
+}
+}  // namespace
 
 void onMqttMessage(char *topic, byte *payload, unsigned int length) {
     if (mqtt != nullptr) {
@@ -139,11 +163,18 @@ void setup(){
     LOGGER.info("WHTM-03 sensor started");
 
     activeTransport = radioMode.readBootMode();
+    const bool uiForcedZigbeeBoot = consumeUiForceZigbeeBoot();
+    if (uiForcedZigbeeBoot) {
+        LOGGER.info("UI one-shot boot override: using Zigbee boot path (saved network/channel)");
+        activeTransport = TransportMode::Zigbee;
+    }
     if (activeTransport == TransportMode::WifiMqtt) {
         LOGGER.info("GPIO2 Low — Wi-Fi/MQTT mode");
         startWifiMqttPath();
     } else {
-        LOGGER.info("GPIO2 High — Zigbee router mode");
+        LOGGER.info(
+            uiForcedZigbeeBoot ? "Starting Zigbee via one-shot boot override" : "GPIO2 High — Zigbee router mode"
+        );
         if (!startZigbeePath()) {
             LOGGER.error("Zigbee start failed — falling back to Wi-Fi/MQTT for this boot");
             startWifiMqttPath();
@@ -169,14 +200,10 @@ void loop(){
 
     if (pendingUiSwitchToZigbee) {
         pendingUiSwitchToZigbee = false;
-        LOGGER.info("UI switch to Zigbee for this boot (no pairing)");
+        LOGGER.info("UI switch to Zigbee — one-shot reboot into normal Zigbee boot path");
         uiPairKeepWifiUntilJoin = false;
-        stopWifiMqttPath();
-        delay(200);
-        if (!startZigbeePath()) {
-            LOGGER.error("UI switch to Zigbee failed — restoring Wi-Fi/MQTT");
-            startWifiMqttPath();
-        }
+        rebootIntoZigbeeBootPath();
+        return;
     }
 
     if (pendingUiPairZigbee) {

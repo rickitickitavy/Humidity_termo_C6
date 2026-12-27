@@ -55,10 +55,27 @@ struct RadioPibState {
 RadioPibState s_radioPib = {};
 
 void radioPibSave() {
-  s_radioPib.channel = esp_ieee802154_get_channel();
-  s_radioPib.panid = esp_ieee802154_get_panid();
-  s_radioPib.shortAddr = esp_ieee802154_get_short_address();
+  // Use the Zigbee stack's current network channel/PAN/short address (the same
+  // values the boot/rejoin logic uses), not just the radio PIB copy, which can
+  // be stale relative to the stack's saved network state.
+  const uint8_t stackChannel = esp_zb_get_current_channel();
+  const uint8_t pibChannel = esp_ieee802154_get_channel();
+  s_radioPib.channel = (stackChannel >= 11 && stackChannel <= 26) ? stackChannel : pibChannel;
+  const uint16_t stackPan = esp_zb_get_pan_id();
+  const uint16_t pibPan = esp_ieee802154_get_panid();
+  s_radioPib.panid = stackPan != 0 ? stackPan : pibPan;
+  const uint16_t stackShort = esp_zb_get_short_address();
+  const uint16_t pibShort = esp_ieee802154_get_short_address();
+  s_radioPib.shortAddr = (stackShort != 0 || pibShort == 0) ? stackShort : pibShort;
   esp_ieee802154_get_extended_address(s_radioPib.extAddr);
+  log_i(
+    "Saved Zigbee radio state: stack_channel=%u pib_channel=%u channel=%u PAN=0x%04x short=0x%04x",
+    stackChannel,
+    pibChannel,
+    s_radioPib.channel,
+    s_radioPib.panid,
+    s_radioPib.shortAddr
+  );
   s_radioPib.promiscuous = esp_ieee802154_get_promiscuous();
   s_radioPib.coordinator = esp_ieee802154_get_coordinator();
   s_radioPib.rxWhenIdle = esp_ieee802154_get_rx_when_idle();
@@ -83,7 +100,7 @@ void radioPibRestore() {
   if (s_radioPib.rxWhenIdle) {
     esp_ieee802154_receive();
   }
-  log_v(
+  log_i(
     "Restored 802.15.4 radio: channel %u, PAN 0x%04x, short 0x%04x, rx_when_idle %d",
     s_radioPib.channel,
     s_radioPib.panid,
@@ -131,6 +148,7 @@ bool ZigbeeCore::begin(esp_zb_cfg_t *role_cfg, bool erase_nvs) {
     return false;
   }
 
+  log_i("Zigbee begin: role=%u erase_nvs=%d", (unsigned)role_cfg->esp_zb_role, erase_nvs ? 1 : 0);
   _role = (zigbee_role_t)role_cfg->esp_zb_role;
   if (!zigbeeInit(role_cfg, erase_nvs)) {
     log_e("ZigbeeCore begin failed");
@@ -387,6 +405,12 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct) {
             log_i("Opening network for joining for %u seconds", Zigbee._open_network);
             esp_zb_bdb_open_network(Zigbee._open_network);
           } else {
+            log_i(
+              "Zigbee boot network: channel=%u PAN=0x%04x short=0x%04x",
+              esp_zb_get_current_channel(),
+              esp_zb_get_pan_id(),
+              esp_zb_get_short_address()
+            );
             // Save the channel mask to NVRAM in case of reboot which may be on a different channel after a change in the network
             Zigbee.setNVRAMChannelMask(1 << esp_zb_get_current_channel());
             Zigbee._connected = true;  // Coordinator is always connected

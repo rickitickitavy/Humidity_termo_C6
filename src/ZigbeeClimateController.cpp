@@ -279,6 +279,12 @@ bool ZigbeeClimateController::begin(SwitchToWifiCallback onSwitchToWifi) {
     const uint8_t storedEpRevision = loadEpRevision();
     const bool endpointDescriptorChanged = storedEpRevision != kEndpointDescriptorRevision;
     const bool eraseZigbeeNvs = !gJoinedPersisted || endpointDescriptorChanged;
+    LOGGER.info(
+        "Zigbee begin: joinedFlag=" + String(gJoinedPersisted)
+        + " epRev=" + String(storedEpRevision) + "->" + String(kEndpointDescriptorRevision)
+        + " eraseNvs=" + String(eraseZigbeeNvs)
+        + " initialized=" + String(Zigbee.initialized())
+    );
     if (endpointDescriptorChanged) {
         LOGGER.info(
             "Zigbee endpoint rev " + String(storedEpRevision) + " -> " + String(kEndpointDescriptorRevision)
@@ -351,7 +357,11 @@ bool ZigbeeClimateController::begin(SwitchToWifiCallback onSwitchToWifi) {
 
     started = true;
     refreshPairingState(millis());
-    LOGGER.info(Zigbee.connected() ? "Zigbee started (joined)" : "Zigbee started (joining)");
+    LOGGER.info(
+        Zigbee.connected()
+            ? "Zigbee started (saved network loaded, connected)"
+            : "Zigbee started (factory-new/joining)"
+    );
     return true;
 }
 

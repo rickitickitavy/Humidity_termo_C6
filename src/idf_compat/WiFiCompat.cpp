@@ -7,6 +7,7 @@
 #include "soc/soc_caps.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include "esp_wifi_default.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
@@ -41,6 +42,8 @@ bool s_autoReconnect = false;
 uint8_t s_lastDisconnectReason = 0;
 wifi_ap_record_t s_scanResults[24] = {};
 uint16_t s_scanCount = 0;
+esp_event_handler_instance_t s_wifiHandler = nullptr;
+esp_event_handler_instance_t s_ipHandler = nullptr;
 
 void wifiEventHandler(void *, esp_event_base_t base, int32_t id, void *data) {
     if (base == WIFI_EVENT) {
@@ -92,15 +95,12 @@ bool ensureInit() {
         ESP_LOGE(kTag, "event loop: %s", esp_err_to_name(err));
         return false;
     }
-    s_events = xEventGroupCreate();
     if (s_events == nullptr) {
-        return false;
-    }
-    s_staNetif = esp_netif_create_default_wifi_sta();
-    s_apNetif = esp_netif_create_default_wifi_ap();
-    if (s_staNetif == nullptr || s_apNetif == nullptr) {
-        ESP_LOGE(kTag, "create default netifs failed");
-        return false;
+        s_events = xEventGroupCreate();
+        if (s_events == nullptr) {
+            ESP_LOGE(kTag, "event group creation failed");
+            return false;
+        }
     }
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&cfg);
@@ -108,20 +108,99 @@ bool ensureInit() {
         ESP_LOGE(kTag, "esp_wifi_init: %s", esp_err_to_name(err));
         return false;
     }
-    esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "esp_wifi_set_storage(RAM): %s", esp_err_to_name(err));
+    }
+    if (s_staNetif == nullptr) {
+        s_staNetif = esp_netif_create_default_wifi_sta();
+    }
+    if (s_apNetif == nullptr) {
+        s_apNetif = esp_netif_create_default_wifi_ap();
+    }
+    if (s_staNetif == nullptr || s_apNetif == nullptr) {
+        ESP_LOGE(kTag, "create default netifs failed");
+        return false;
+    }
 #if CONFIG_ESP_COEX_SW_COEXIST_ENABLE && SOC_IEEE802154_SUPPORTED
     // Required for Wi-Fi to get RF airtime after the 802.15.4/Zigbee stack
     // has been initialized. Without this, a post-Zigbee STA scan sees no APs
-    // even when the 802.15.4 radio has been disabled.
+    // even when the 802.15.4 radio has been disabled. Run once per Wi-Fi init
+    // because esp_wifi_deinit() tears down its coexistence integration.
     const esp_err_t coexErr = esp_coex_wifi_i154_enable();
     if (coexErr != ESP_OK) {
         ESP_LOGW(kTag, "esp_coex_wifi_i154_enable: %s", esp_err_to_name(coexErr));
     }
 #endif
-    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifiEventHandler, nullptr, nullptr);
-    esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifiEventHandler, nullptr, nullptr);
+    if (s_wifiHandler == nullptr) {
+        err = esp_event_handler_instance_register(
+            WIFI_EVENT, ESP_EVENT_ANY_ID, &wifiEventHandler, nullptr, &s_wifiHandler);
+        if (err != ESP_OK) {
+            ESP_LOGW(kTag, "register WIFI_EVENT handler: %s", esp_err_to_name(err));
+        }
+    }
+    if (s_ipHandler == nullptr) {
+        err = esp_event_handler_instance_register(
+            IP_EVENT, IP_EVENT_STA_GOT_IP, &wifiEventHandler, nullptr, &s_ipHandler);
+        if (err != ESP_OK) {
+            ESP_LOGW(kTag, "register IP_EVENT handler: %s", esp_err_to_name(err));
+        }
+    }
+    s_started = false;
+    s_mode = WIFI_MODE_NULL;
+    s_status = WL_IDLE_STATUS;
+    s_scanCount = 0;
     s_inited = true;
+    ESP_LOGI(kTag, "WiFi driver initialized");
     return true;
+}
+
+bool shutdownWifi() {
+    if (!s_inited) {
+        s_started = false;
+        s_mode = WIFI_MODE_NULL;
+        return true;
+    }
+    if (s_started) {
+        const esp_err_t stopErr = esp_wifi_stop();
+        if (stopErr != ESP_OK && stopErr != ESP_ERR_WIFI_NOT_STARTED) {
+            ESP_LOGW(kTag, "esp_wifi_stop: %s", esp_err_to_name(stopErr));
+        }
+        s_started = false;
+    }
+    const esp_err_t modeErr = esp_wifi_set_mode(WIFI_MODE_NULL);
+    if (modeErr != ESP_OK && modeErr != ESP_ERR_WIFI_NOT_INIT) {
+        ESP_LOGW(kTag, "esp_wifi_set_mode(NULL): %s", esp_err_to_name(modeErr));
+    }
+    s_mode = WIFI_MODE_NULL;
+    s_status = WL_DISCONNECTED;
+    s_scanCount = 0;
+    if (s_events != nullptr) {
+        xEventGroupClearBits(s_events, 0xFF);
+    }
+    if (s_wifiHandler != nullptr) {
+        esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, s_wifiHandler);
+        s_wifiHandler = nullptr;
+    }
+    if (s_ipHandler != nullptr) {
+        esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, s_ipHandler);
+        s_ipHandler = nullptr;
+    }
+    if (s_staNetif != nullptr) {
+        esp_netif_destroy_default_wifi(s_staNetif);
+        s_staNetif = nullptr;
+    }
+    if (s_apNetif != nullptr) {
+        esp_netif_destroy_default_wifi(s_apNetif);
+        s_apNetif = nullptr;
+    }
+    const esp_err_t deinitErr = esp_wifi_deinit();
+    if (deinitErr != ESP_OK && deinitErr != ESP_ERR_WIFI_NOT_INIT) {
+        ESP_LOGW(kTag, "esp_wifi_deinit: %s", esp_err_to_name(deinitErr));
+    }
+    s_inited = false;
+    ESP_LOGI(kTag, "WiFi driver deinitialized");
+    return deinitErr == ESP_OK || deinitErr == ESP_ERR_WIFI_NOT_INIT;
 }
 
 IPAddress fromEspIp(const esp_ip4_addr_t &address) {
@@ -160,10 +239,18 @@ String formatMac(const uint8_t mac[6]) {
 WiFiClass::WiFiClass() = default;
 
 bool WiFiClass::mode(wifi_mode_t nextMode) {
+    if (nextMode == WIFI_MODE_NULL) {
+        if (!s_inited) {
+            s_started = false;
+            s_mode = WIFI_MODE_NULL;
+            return true;
+        }
+        return shutdownWifi();
+    }
     if (!ensureInit()) {
         return false;
     }
-    if (s_mode == nextMode && ((nextMode == WIFI_MODE_NULL && !s_started) || (nextMode != WIFI_MODE_NULL && s_started))) {
+    if (s_mode == nextMode && s_started) {
         return true;
     }
     if (s_started) {
@@ -171,11 +258,6 @@ bool WiFiClass::mode(wifi_mode_t nextMode) {
         s_started = false;
         s_mode = WIFI_MODE_NULL;
         xEventGroupClearBits(s_events, 0xFF);
-    }
-    if (nextMode == WIFI_MODE_NULL) {
-        esp_wifi_set_mode(WIFI_MODE_NULL);
-        s_mode = WIFI_MODE_NULL;
-        return true;
     }
     const esp_err_t err = esp_wifi_set_mode(nextMode);
     if (err != ESP_OK) {
@@ -527,11 +609,11 @@ wl_status_t WiFiClass::begin(const char *ssid, const char *passphrase, int32_t c
 
 bool WiFiClass::disconnect(bool wifioff, bool eraseap, uint32_t timeout) {
     (void)eraseap;
-    if (!ensureInit()) {
-        return false;
+    if (!s_inited) {
+        return true;
     }
     if (!s_started) {
-        return true;
+        return wifioff ? shutdownWifi() : true;
     }
     const bool wasLinked = status() == WL_CONNECTED || (xEventGroupGetBits(s_events) & kBitAssoc) != 0;
     xEventGroupClearBits(s_events, kBitDisconnected | kBitGotIp | kBitAssoc);
@@ -547,10 +629,7 @@ bool WiFiClass::disconnect(bool wifioff, bool eraseap, uint32_t timeout) {
         );
     }
     if (wifioff) {
-        esp_wifi_stop();
-        s_started = false;
-        s_mode = WIFI_MODE_NULL;
-        esp_wifi_set_mode(WIFI_MODE_NULL);
+        return shutdownWifi();
     }
     return true;
 }
